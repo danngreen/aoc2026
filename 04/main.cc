@@ -77,4 +77,6 @@ int main() {
 	});
 
 	printf("Part 1: %d\n", part1);
+
+	printf("Part 2: %d\n", find_least_instr(onebarcode));
 }
