@@ -78,5 +78,6 @@ int main() {
 
 	printf("Part 1: %d\n", part1);
 
+	// onebarcode is just the puzzle input without newlines
 	printf("Part 2: %d\n", find_least_instr(onebarcode));
 }
