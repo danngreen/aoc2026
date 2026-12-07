@@ -115,8 +115,6 @@ int main() {
 		int cur = graph[start_corner][dir];
 		int length = 2; //corner + first node = 2
 
-		printf("find_midpoint from %d on side width %d\n", start_corner, width);
-		printf("%d", start_corner);
 		while (true) {
 			int next = 0;
 			for (auto &n : graph[cur]) {
@@ -125,12 +123,8 @@ int main() {
 				if (graph[n].size() == 4)
 					continue; // don't go to an interior node
 				next = n;
-				printf("->%d", n);
 			}
 
-			if (next == 0)
-				printf("Error\n");
-			printf("\n");
 			last = cur;
 			cur = next;
 			if (length == (width - 1) / 2) {
@@ -181,34 +175,32 @@ int main() {
 	20 30 40 50 100
 	*/
 	{
-		// std::array conns = std::to_array<Conn>({
-		// 	{1, 2, 5},	  {2, 6, 3},	{3, 4, 7},	  {4, 8, 60},	{5, 6, 9},	  {6, 7, 10},
-		// 	{7, 8, 11},	  {8, 12, 70},	{9, 10, 13},  {10, 11, 14}, {11, 12, 15}, {12, 16, 80},
-		// 	{13, 14, 20}, {14, 15, 30}, {15, 16, 40}, {16, 50, 90}, {20, 30},	  {30, 40},
-		// 	{40, 50},	  {50, 100},	{60, 70},	  {70, 80},		{80, 90},	  {90, 100},
-		// });
+		std::array conns = std::to_array<Conn>({
+			{1, 2, 5},	  {2, 6, 3},	{3, 4, 7},	  {4, 8, 60},	{5, 6, 9},	  {6, 7, 10},
+			{7, 8, 11},	  {8, 12, 70},	{9, 10, 13},  {10, 11, 14}, {11, 12, 15}, {12, 16, 80},
+			{13, 14, 20}, {14, 15, 30}, {15, 16, 40}, {16, 50, 90}, {20, 30},	  {30, 40},
+			{40, 50},	  {50, 100},	{60, 70},	  {70, 80},		{80, 90},	  {90, 100},
+		});
 
-		// auto graph = make_graph(conns);
-		// // for (auto &g: graph)
-		// // 	printf("%d: %d %d %d %d\n", g.first, g.second[0], g.second[1], g.second[2], g.second[3]);
+		auto graph = make_graph(conns);
+		// for (auto &g: graph)
+		// 	printf("%d: %d %d %d %d\n", g.first, g.second[0], g.second[1], g.second[2], g.second[3]);
 
-		// auto corners = find_corners(graph);
-		// auto width = corner_to_corner(graph, corners[0], 0);
-		// auto height = corner_to_corner(graph, corners[0], 1);
-		// auto target_dist = (width - 1) / 2 + (height - 1) / 2;
-		// printf("Target dist: %d\n", target_dist);
+		auto corners = find_corners(graph);
+		auto width = corner_to_corner(graph, corners[0], 0);
+		auto height = corner_to_corner(graph, corners[0], 1);
+		auto target_dist = (width - 1) / 2 + (height - 1) / 2;
+		printf("Target dist: %d\n", target_dist);
 
-		// std::set<int> midpoints;
-		// midpoints.insert(find_midpoint(graph, corners[0], 0, width));
-		// midpoints.insert(find_midpoint(graph, corners[0], 1, width));
-		// midpoints.insert(find_midpoint(graph, corners[1], 0, width));
-		// midpoints.insert(find_midpoint(graph, corners[1], 1, width));
-		// midpoints.insert(find_midpoint(graph, corners[2], 0, width));
-		// midpoints.insert(find_midpoint(graph, corners[2], 1, width));
+		std::set<int> midpoints;
+		midpoints.insert(find_midpoint(graph, corners[0], 0, width));
+		midpoints.insert(find_midpoint(graph, corners[0], 1, width));
+		midpoints.insert(find_midpoint(graph, corners[1], 0, width));
+		midpoints.insert(find_midpoint(graph, corners[1], 1, width));
+		midpoints.insert(find_midpoint(graph, corners[2], 0, width));
+		midpoints.insert(find_midpoint(graph, corners[2], 1, width));
 
-		// printf("found %zu mids:\n", midpoints.size());
-		// for (auto m : midpoints)
-		// 	printf("mid=%d\n", m);
+		printf("found %zu mids:\n", midpoints.size());
 
 		// auto corner = 1;
 		// auto start = 10;
@@ -252,7 +244,21 @@ int main() {
 		return -1;
 	}
 
-	auto target_dist = (width - 1) / 2 + (height - 1) / 2;
+	std::set<int> midpoints;
+	midpoints.insert(find_midpoint(graph, corners[0], 0, width));
+	midpoints.insert(find_midpoint(graph, corners[0], 1, width));
+	midpoints.insert(find_midpoint(graph, corners[1], 0, width));
+	midpoints.insert(find_midpoint(graph, corners[1], 1, width));
+	midpoints.insert(find_midpoint(graph, corners[2], 0, width));
+	midpoints.insert(find_midpoint(graph, corners[2], 1, width));
+	midpoints.insert(find_midpoint(graph, corners[3], 0, width)); //not necessary
+	midpoints.insert(find_midpoint(graph, corners[3], 1, width)); //not necessary
+
+	printf("found %zu mids:\n", midpoints.size());
+	for (auto m : midpoints)
+		printf("  mid: %d\n", m);
+
+	// auto target_dist = (width - 1) / 2 + (height - 1) / 2;
 
 	for (auto &g : graph) {
 		// Only test interior nodes
@@ -260,16 +266,16 @@ int main() {
 			continue;
 
 		int correct_dist_from_corner = 0;
-		for (auto corner : corners) {
-			if (can_reach(graph, g.first, corner, target_dist)) {
-				printf("%d -> %d = %d\n", g.first, corner, target_dist);
+		for (auto m : midpoints) {
+			if (can_reach(graph, g.first, m, (width - 1) / 2)) {
+				printf("%d -> %d = %d\n", g.first, m, (width - 1) / 2);
 				correct_dist_from_corner++;
 			}
 		}
-		if (correct_dist_from_corner == 4) {
-			printf("Part 1: %d\n", g.first);
-			break;
-		}
+		// 	if (correct_dist_from_corner == 4) {
+		// 		printf("Part 1: %d\n", g.first);
+		// 		break;
+		// 	}
 
 		// RUN ONCE
 		break;
