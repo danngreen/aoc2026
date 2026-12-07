@@ -9,35 +9,15 @@ int main() {
 	// Edge: has 3 conns
 	// Interior: has 4 conns
 	//
-	// Start at a corner node.
-	// Repeat:
-	//   Follow any of the current node's connections that has 2 or 3 conns
-	//   If that node is an edge, then move to that node and repeat
-	//   If that node is a corner, we're done. The number of iterations is the width/height
-	//
-	// Repeat for the final corner node's other connection to get the height and the corner opposite to the original.
-	// Repeat again using the opposite corner to get the 4th corner (opposite the 2nd)
-	//
-	// Then we could find the midpoint on each side (w/2 steps along edges)
-	// Then we explore from a midpoint, until we find a path that's width wide and ends up at the opposite endpoint.
-	/// But that will be computationally expensive... is there some other way? Find points that are farthest from any corner?
-
-	// Or:
-	// Given the width/height, the distance from the center to each corner should be (w-1)/2 + (h-1)/2
-	// For each node, trace all paths and stop if you reach a corner (win) or the diagonal length (lose) or a node we already tried (lose)
-	// The center node is the one that can reach all four corners.
-
-	// Or:
-	// Given the w/h and knowledge of top/left/right/bottom edges:
-	// For each node, trace all paths and stop if you reach an edge in exactly (w-1)/2 or (h-1)/2 moves (win),
-	// or if you go > max((w-1)/2, (h-1)/2), or if you step on a node already travelled
-	// The center node is the one that can reach all four edges in the correct number of moves
-
-	// Say diag len = 40
-	// Then each point checks 4=
+	// 0. Create a list of all nodes, and what each is connected to
+	// 1. Find the corners (easy, just look for nodes with exactly 2 connections).
+	// 2. Get the rop edge:
+	//    Start at one corner and scan its connections, always staying on edge nodes and not doubling-back.
+	//    When we hit another corner, we now know the entire top edge.
+	// 3. Use the top edge to determine the next row
+	// 4. Use the last two rows to determine the next row, and repeat until we get to the row we want (middle)
 
 	// Bi-directional map of each node to all its connected nodes
-
 	auto make_graph = [](std::span<const Conn> conns) {
 		std::map<int, FixedVector<int, 4>> graph;
 
@@ -64,7 +44,7 @@ int main() {
 
 	// Determine corners
 	auto find_corners = [](auto &graph) {
-		FixedVector<int, 5> corners; //5 so we can detect > 4 corners
+		FixedVector<int, 5> corners; //5 so we can detect malformed data with > 4 corners
 		for (auto &g : graph) {
 			if (g.second.size() == 2) {
 				corners.push_back(g.first);
@@ -74,19 +54,22 @@ int main() {
 		return corners;
 	};
 
-	// Determine width from start_corner in direction `dir` (0 or 1)
-	// to another corner, along edge nodes only
+	// Returns a row filled with nodes from corner to corner
 	auto corner_to_corner = [](auto &graph, int start_corner, int dir) {
+		std::vector<int> out;
+
 		// Start at the next node after the corner, in direction `dir`
 		int last = start_corner;
 		int cur = graph[start_corner][dir];
-		int length = 2; //corner + first node = 2
+		out.push_back(start_corner);
 
 		while (true) {
+			out.push_back(cur);
+
 			int next = 0;
 			if (graph[cur].size() == 2) {
 				// Found corner
-				return length;
+				break;
 			}
 			for (auto &n : graph[cur]) {
 				if (n == last)
@@ -98,76 +81,61 @@ int main() {
 
 			if (!next) {
 				printf("Not rectangular: each edge must connect to at least one other edge or corner\n");
-				return -1;
+				break;
 			}
 
 			last = cur;
 			cur = next;
-			length++;
 		}
 
-		return length;
+		return out;
 	};
 
-	auto find_midpoint = [=](auto &graph, int start_corner, int dir, int width) {
-		// Start at the next node after the corner, in direction `dir`
-		int last = start_corner;
-		int cur = graph[start_corner][dir];
-		int length = 2; //corner + first node = 2
+	//returns the next row (under `row`)
+	//last_row is the row above `row` if that exists. Otherwise it's size() == 0
+	auto make_row = [](auto &graph, std::span<const int> row, std::span<const int> last_row) {
+		std::vector<int> next_row;
+		next_row.resize(row.size(), 0);
 
-		while (true) {
+		int pos = 0;
+
+		while (pos < row.size()) {
+			int cur = row[pos];
+
+			// Find the node below the current node in `row`.
+			// Check all the connections and skip the node that's above (last_row),
+			// and the node in `row` to the left/right.
+			// Then all that remains is the node below
 			int next = 0;
-			for (auto &n : graph[cur]) {
-				if (n == last)
-					continue; // don't go back
-				if (graph[n].size() == 4)
-					continue; // don't go to an interior node
+			for (auto n : graph[cur]) {
+				// Not the node above (if there is a row above)
+				if (last_row.size() && n == last_row[pos])
+					continue;
+				// Not the node to the left (if there is one)
+				if (pos > 0 && n == row[pos - 1])
+					continue;
+				// Not the node to the right (if there is one)
+				if ((pos + 1) < row.size() && n == row[pos + 1])
+					continue;
+				// Remaining node must be below in `next_row`
 				next = n;
 			}
 
-			last = cur;
-			cur = next;
-			if (length == (width - 1) / 2) {
-				// Found midpoint
-				return cur;
+			if (!next) {
+				printf("last_row ended too soon\n");
+				return next_row;
 			}
-			length++;
-		}
 
-		return 0; //no midpoint, error
+			next_row[pos] = next;
+			pos++;
+		}
+		return next_row;
 	};
 
-	// This works, but is very slow
-	auto can_reach = [](auto &graph, int start, int end, int target_dist) {
-		// See if we can reach end from start, going only target_dist steps
-		struct PathNode {
-			int node;
-			int dist;
-		};
-		std::vector<PathNode> nodes; //deque is more efficient?
-		std::vector<int> path_lengths;
-
-		nodes.push_back({start, 0});
-
-		while (!nodes.empty()) {
-			auto [cur, dist] = nodes.back();
-			nodes.pop_back();
-			// printf("%d (%d) [%zu nodes queued]\n", cur, dist, nodes.size());
-			if (cur == end) { //found it!
-				return true;
-			}
-
-			for (auto next : graph[cur]) {
-				if (dist < target_dist)
-					nodes.push_back({next, dist + 1});
-			}
-		}
-
-		return false;
-	};
 	//////////////
 
 	/*
+	Test Data
 	1  2  3  4 60
 	5  6  7  8 70 
 	9  10 11 12 80
@@ -183,46 +151,23 @@ int main() {
 		});
 
 		auto graph = make_graph(conns);
-		// for (auto &g: graph)
-		// 	printf("%d: %d %d %d %d\n", g.first, g.second[0], g.second[1], g.second[2], g.second[3]);
 
 		auto corners = find_corners(graph);
-		auto width = corner_to_corner(graph, corners[0], 0);
-		auto height = corner_to_corner(graph, corners[0], 1);
-		auto target_dist = (width - 1) / 2 + (height - 1) / 2;
-		printf("Target dist: %d\n", target_dist);
 
-		std::set<int> midpoints;
-		midpoints.insert(find_midpoint(graph, corners[0], 0, width));
-		midpoints.insert(find_midpoint(graph, corners[0], 1, width));
-		midpoints.insert(find_midpoint(graph, corners[1], 0, width));
-		midpoints.insert(find_midpoint(graph, corners[1], 1, width));
-		midpoints.insert(find_midpoint(graph, corners[2], 0, width));
-		midpoints.insert(find_midpoint(graph, corners[2], 1, width));
+		std::vector<int> row;
+		std::vector<int> last_row;
 
-		printf("found %zu mids:\n", midpoints.size());
+		// First row:
+		row = corner_to_corner(graph, corners[0], 0);
+		auto width = row.size();
 
-		// auto corner = 1;
-		// auto start = 10;
+		for (auto i = 0; i < width / 2; i++) {
+			auto next_row = make_row(graph, row, last_row);
 
-		// for (auto &g : graph) {
-		// 	// Only test interior nodes
-		// 	if (g.second.size() != 4)
-		// 		continue;
-
-		// 	int correct_dist_from_corner = 0;
-		// 	for (auto corner : corners) {
-		// 		if (find_min_distance(graph, g.first, corner, target_dist)) {
-		// 			printf("%d -> %d = %d\n", g.first, corner, target_dist);
-		// 			correct_dist_from_corner++;
-		// 		}
-		// 	}
-		// 	if (correct_dist_from_corner == 4) {
-		// 		printf("Part 1: %d\n", g.first);
-		// 		break;
-		// 	}
-		// }
-		// return 0;
+			last_row = row;
+			row = next_row;
+		}
+		printf("Test data center: %d\n", row[width / 2]);
 	}
 	/////////////
 
@@ -234,50 +179,19 @@ int main() {
 		return -1;
 	}
 
-	auto width = corner_to_corner(graph, corners[0], 0);
-	auto height = corner_to_corner(graph, corners[0], 1);
-	printf("0-1 Width %d\n", width);
-	printf("0-2 height %d\n", height);
+	std::vector<int> row;
+	std::vector<int> last_row;
 
-	if (((width % 2) == 0) || ((height % 2) == 0)) {
-		printf("Not an odd number wide or high: no center node\n");
-		return -1;
+	// First row:
+	row = corner_to_corner(graph, corners[0], 0);
+	auto width = row.size();
+
+	for (auto i = 0; i < width / 2; i++) {
+		auto next_row = make_row(graph, row, last_row);
+
+		last_row = row;
+		row = next_row;
 	}
 
-	std::set<int> midpoints;
-	midpoints.insert(find_midpoint(graph, corners[0], 0, width));
-	midpoints.insert(find_midpoint(graph, corners[0], 1, width));
-	midpoints.insert(find_midpoint(graph, corners[1], 0, width));
-	midpoints.insert(find_midpoint(graph, corners[1], 1, width));
-	midpoints.insert(find_midpoint(graph, corners[2], 0, width));
-	midpoints.insert(find_midpoint(graph, corners[2], 1, width));
-	midpoints.insert(find_midpoint(graph, corners[3], 0, width)); //not necessary
-	midpoints.insert(find_midpoint(graph, corners[3], 1, width)); //not necessary
-
-	printf("found %zu mids:\n", midpoints.size());
-	for (auto m : midpoints)
-		printf("  mid: %d\n", m);
-
-	// auto target_dist = (width - 1) / 2 + (height - 1) / 2;
-
-	for (auto &g : graph) {
-		// Only test interior nodes
-		if (g.second.size() != 4)
-			continue;
-
-		int correct_dist_from_corner = 0;
-		for (auto m : midpoints) {
-			if (can_reach(graph, g.first, m, (width - 1) / 2)) {
-				printf("%d -> %d = %d\n", g.first, m, (width - 1) / 2);
-				correct_dist_from_corner++;
-			}
-		}
-		// 	if (correct_dist_from_corner == 4) {
-		// 		printf("Part 1: %d\n", g.first);
-		// 		break;
-		// 	}
-
-		// RUN ONCE
-		break;
-	}
+	printf("Part 1: %d\n", row[width / 2]);
 };
