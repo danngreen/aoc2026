@@ -48,7 +48,7 @@ int main() {
 		for (auto &g : graph) {
 			if (g.second.size() == 2) {
 				corners.push_back(g.first);
-				printf("corner: %d -> %d %d\n", g.first, g.second[0], g.second[1]);
+				// printf("corner: %d -> %d %d\n", g.first, g.second[0], g.second[1]);
 			}
 		}
 		return corners;
@@ -158,4 +158,51 @@ int main() {
 	}
 
 	printf("Part 1: %d\n", row[width / 2]);
+
+	//////////////
+
+	// First row:
+	row = corner_to_corner(graph, corners[0], 0);
+	last_row.clear();
+
+	std::pair<int, int> pos1{-1, -1};
+	std::pair<int, int> pos2{-1, -1};
+	std::pair<int, int> pos3{-1, -1};
+	std::pair<int, int> pos2026{-1, -1};
+
+	for (auto y = 0; y < width; y++) {
+		auto next_row = make_row(graph, row, last_row);
+
+		if (auto x = std::ranges::find(next_row, 1); x != next_row.end()) {
+			pos1.first = std::distance(next_row.begin(), x);
+			pos1.second = y;
+		}
+		if (auto x = std::ranges::find(next_row, 2); x != next_row.end()) {
+			pos2.first = std::distance(next_row.begin(), x);
+			pos2.second = y;
+		}
+		if (auto x = std::ranges::find(next_row, 3); x != next_row.end()) {
+			pos3.first = std::distance(next_row.begin(), x);
+			pos3.second = y;
+		}
+		if (auto x = std::ranges::find(next_row, 2026); x != next_row.end()) {
+			pos2026.first = std::distance(next_row.begin(), x);
+			pos2026.second = y;
+		}
+
+		last_row = row;
+		row = next_row;
+	}
+	// The light with ID 1 goes at coordinates 47,30.
+	// The light with ID 2 goes at coordinates 29,59.
+	// The light with ID 3 goes at coordinates 56,35.
+	printf("1: %d,%d\n", pos1.first, pos1.second);
+	printf("2: %d,%d\n", pos2.first, pos2.second);
+	printf("3: %d,%d\n", pos3.first, pos3.second);
+	printf("2026: %d,%d\n", pos2026.first, pos2026.second);
+
+	// I just did the transformation by hand: x,y => 21+y,66-x
+	auto x = pos2026.second + 21;
+	auto y = 66 - pos2026.first;
+	printf("Part 2: %d,%d\n", x, y);
 };
