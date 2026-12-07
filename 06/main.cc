@@ -132,44 +132,8 @@ int main() {
 		return next_row;
 	};
 
-	//////////////
-
-	/*
-	Test Data
-	1  2  3  4 60
-	5  6  7  8 70 
-	9  10 11 12 80
-	13 14 15 16 90
-	20 30 40 50 100
-	*/
-	{
-		std::array conns = std::to_array<Conn>({
-			{1, 2, 5},	  {2, 6, 3},	{3, 4, 7},	  {4, 8, 60},	{5, 6, 9},	  {6, 7, 10},
-			{7, 8, 11},	  {8, 12, 70},	{9, 10, 13},  {10, 11, 14}, {11, 12, 15}, {12, 16, 80},
-			{13, 14, 20}, {14, 15, 30}, {15, 16, 40}, {16, 50, 90}, {20, 30},	  {30, 40},
-			{40, 50},	  {50, 100},	{60, 70},	  {70, 80},		{80, 90},	  {90, 100},
-		});
-
-		auto graph = make_graph(conns);
-
-		auto corners = find_corners(graph);
-
-		std::vector<int> row;
-		std::vector<int> last_row;
-
-		// First row:
-		row = corner_to_corner(graph, corners[0], 0);
-		auto width = row.size();
-
-		for (auto i = 0; i < width / 2; i++) {
-			auto next_row = make_row(graph, row, last_row);
-
-			last_row = row;
-			row = next_row;
-		}
-		printf("Test data center: %d\n", row[width / 2]);
-	}
-	/////////////
+	////////////////////////////////////
+	// Part I
 
 	auto graph = make_graph(conns);
 	auto corners = find_corners(graph);
