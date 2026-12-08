@@ -16,3 +16,8 @@ struct IsBetween {
 };
 
 using Instruction = std::variant<IsAt, IsOffset, IsBetween>;
+
+struct Clue {
+	std::string_view name;
+	Instruction ins;
+};
