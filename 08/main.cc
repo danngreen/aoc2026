@@ -57,10 +57,14 @@ Solve: What is N such that
 100000000000060 - 5 = N^2/2 + N/2
 N^2 + N - 200000000000110 = 0
 
+L + N(N+1)/2 = Pos
+N(N+1)/2 = P-L
+N^2 + N - 2*(P-L) = 0 
+
 N is the step number that filled this position (100000000000060)
 N = round_down(-b/2*a + root(b*b - 4*a*c)/2*a)
-a = 1, b = 1, c = -2 * (PW - L)
-N = root(1 + 8*(PW-L)) /2 - 1/2
+a = 1, b = 1, c = -2 * (P - L)
+N = root(1 + 8*(P-L)) /2 - 1/2
 N = 14142135
 We should check again that it also filled 100000000000060 + 8
 
@@ -71,6 +75,15 @@ so, yes, this is the correct step
 Read from chars 28,284,270 to 14,142,135
 
 So, what filled chars 28,284,270 to 14,142,135?
+N = root(1 + 8(P-L)) / 2 - 1/2
+N = root(1 + 8(28284270-5)) / 2 - 1/2
+N = 7,520.7
+
+What filled char 14,142,135?
+N = root(1 + 8(14142135-5)) / 2 - 1/2
+N = 5,317.7
+
+So steps 5317 to 7521 filled the spots that our final step copied/reversed from
 
 
 
