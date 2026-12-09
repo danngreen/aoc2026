@@ -7,9 +7,9 @@
 #include <Eigen/Core>
 #include <Eigen/LU>
 
-// #include "input.hh"
-#include "instr.hh"
-#include <array>
+#include "input.hh"
+// #include "instr.hh"
+// #include <array>
 
 // constexpr std::array clues = std::to_array<Clue>({
 // 	{"A", IsAt{10606, 13707}},
@@ -22,16 +22,22 @@
 // 	{"D", IsBetween{"E", "B"}},
 // });
 
-	{"THHPP", IsBetween{"FPH", "QHQV"}},
-	{"THHPP", IsBetween{"QHQV", "C"}},
-	{"WR", IsBetween{"C", "X"}},
+// constexpr std::array clues = std::to_array<Clue>({
+// 	{"FPH", IsAt{-8165.5, -5684.5}},
+// 	{"THHPP", IsAt{-8218, -5777.5}},
+// 	{"WR", IsAt{-8246.5, -5992.5}},
+// 	{"THHPP", IsBetween{"FPH", "QHQV"}},
+// 	{"THHPP", IsBetween{"QHQV", "C"}},
+// 	{"WR", IsBetween{"C", "X"}},
+// });
 
 int main() {
 	// [name] -> id
 	std::map<std::string_view, int> id;
 	for (auto i = 0; auto const &clue : clues) {
 
-		if (!id.contains(clue.name)) { id[clue.name] = i++; }
+		if (!id.contains(clue.name))
+			id[clue.name] = i++;
 
 		std::visit(overloaded{
 					   [&i, &clue, &id](IsOffset const &p) {
@@ -51,65 +57,66 @@ int main() {
 				   clue.ins);
 	}
 
-	// id["C"] = id.size();
-	// id["X"] = id.size();
-	// id["QHQV"] = id.size();
-
 	for (auto const &idi : id) { printf("%s: %d\n", idi.first.data(), idi.second); }
 
+	// x = a^-1 * bx
+	// y = a^-1 * by
 	Eigen::MatrixXd a(id.size(), id.size());
 	Eigen::VectorXd bx(id.size());
 	Eigen::VectorXd by(id.size());
 
-	printf("Discrete points: %zu\n", id.size());
+	printf("Discrete ids: %zu\n", id.size());
+	// Problem: we have 891 IDs (unknowns)
+	// but only 801 clues (matrix rows)
 
-	// x = a^-1 * bx
-	// y = a^-1 * by
+	int row = 0;
 
 	for (auto const &clue : clues) {
 		std::visit(overloaded{
-					   [&a, &bx, &by, &clue, &id](IsOffset const &p) {
+					   [&a, &bx, &by, &clue, &id, &row](IsOffset const &p) {
 						   // n = n1 + {px, py}
 						   // n - n1 = {px, py}
 						   //        n           n1
 						   // 0 0 .. 1 .. 0 0 .. -1 .. 0
-						   a(id[clue.name], id[clue.name]) = 1;
-						   a(id[clue.name], id[p.n1]) = -1;
-						   // a(id[p.n1], id[clue.name]) = -1;
-						   bx(id[clue.name]) = p.x;
-						   by(id[clue.name]) = p.y;
+						   a(row, id[clue.name]) = 1;
+						   a(row, id[p.n1]) = -1;
+						   bx(row) = p.x;
+						   by(row) = p.y;
+						   row++;
 					   },
-					   [&a, &bx, &by, &clue, &id](IsAt const &p) {
+					   [&a, &bx, &by, &clue, &id, &row](IsAt const &p) {
 						   // n = {px, py}
 						   //         n
 						   // 0 0 ... 1 ... 0 0   =  p.x, p.y
-						   a(id[clue.name], id[clue.name]) = 1;
-						   bx(id[clue.name]) = p.x;
-						   by(id[clue.name]) = p.y;
+						   a(row, id[clue.name]) = 1;
+						   bx(row) = p.x;
+						   by(row) = p.y;
+						   row++;
 					   },
-					   [&a, &bx, &by, &clue, &id](IsBetween const &p) {
+					   [&a, &bx, &by, &clue, &id, &row](IsBetween const &p) {
 						   // n = (n1 + n2) / 2
 						   // n - 0.5*n1 - 0.5*n2 = 0
 						   // 2*n - n1 - n2 = 0
-						   a(id[clue.name], id[clue.name]) = 1;
-						   a(id[clue.name], id[p.n1]) = -0.5;
-						   a(id[clue.name], id[p.n2]) = -0.5;
-						   // a(id[p.n1], id[clue.name]) = -0.5;
-						   // a(id[p.n2], id[clue.name]) = -0.5;
-						   bx(id[clue.name]) = 0;
-						   by(id[clue.name]) = 0;
+						   a(row, id[clue.name]) = 2;
+						   a(row, id[p.n1]) = -1;
+						   a(row, id[p.n2]) = -1;
+						   bx(row) = 0;
+						   by(row) = 0;
+						   row++;
 					   },
 				   },
 				   clue.ins);
 	}
+	//Not -8327.5,-6300.5
+	printf("%d rows\n", row);
 
 	Eigen::FullPivLU<Eigen::MatrixXd> lu(a);
 	if (!lu.isInvertible()) {
 		printf("not invertble\n");
 
-		std::cout << a << "\n";
-		std::cout << bx << "\n";
-		std::cout << by << "\n";
+		// std::cout << a << "\n";
+		// std::cout << bx << "\n";
+		// std::cout << by << "\n";
 		return -1;
 	}
 	Eigen::VectorXd x = lu.solve(bx);
