@@ -15,5 +15,8 @@ set(CMAKE_CXX_STANDARD 26)
 add_executable(AOC main.cc)
 
 add_subdirectory(../cpputil ${CMAKE_CURRENT_BINARY_DIR}/cpputil)
-
 target_link_libraries(AOC cpputil)
+
+add_subdirectory(../eigen ${CMAKE_CURRENT_BINARY_DIR}/eigen)
+target_link_libraries (AOC Eigen3::Eigen)
+

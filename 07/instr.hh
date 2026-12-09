@@ -2,25 +2,20 @@
 #include <variant>
 
 struct IsAt {
-	int x;
-	int y;
+	double x;
+	double y;
 };
 struct IsOffset {
-	int x;
-	int y;
-	std::string_view a;
+	double x;
+	double y;
+	std::string_view n1;
 };
 struct IsBetween {
-	std::string_view a;
-	std::string_view b;
-};
-struct IsSame {
-	std::string_view a;
+	std::string_view n1;
+	std::string_view n2;
 };
 
-struct Colinear12 {};
-
-using Instruction = std::variant<IsAt, IsOffset, IsBetween, IsSame>;
+using Instruction = std::variant<IsAt, IsOffset, IsBetween>;
 
 struct Clue {
 	std::string_view name;
