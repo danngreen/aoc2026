@@ -1,3 +1,4 @@
+#include <cmath>
 #include <string>
 
 // #include "input.hh"
@@ -27,7 +28,15 @@ int main() {
 		}
 	}
 	auto pw = out.substr(pw_start - 1, pw_len);
-	printf("%s\n", pw.c_str());
+	printf("Part 1: %s\n", pw.c_str());
+
+	//////////////// Part 2
+	auto step_that_filled_pos = [](long pos, int seed_len) -> int {
+		//N^2 + N - 2*(P-L) = 0
+		return std::floor(std::sqrt(1. + 8. * double(pos - seed_len)) / 2. - 0.5);
+	};
+
+	printf("%d %d\n", step_that_filled_pos(100000000000060, 5), 14142135);
 };
 /*
 00000: 12345
