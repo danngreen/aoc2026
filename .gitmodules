@@ -1,3 +1,6 @@
 [submodule "cpputil"]
 	path = cpputil
 	url = git@github.com:4ms/cpputil
+[submodule "eigen"]
+	path = eigen
+	url = https://gitlab.com/libeigen/eigen
