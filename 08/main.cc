@@ -1,12 +1,13 @@
 #include <cmath>
 #include <string>
 
-// #include "input.hh"
+#include "input.hh"
 
-#include <string_view>
-constexpr std::string_view seed = "abcde";
-constexpr long pw_start = 60;
-constexpr long pw_len = 8;
+// Test data:
+// #include <string_view>
+// constexpr std::string_view seed = "abcde";
+// constexpr long pw_start = 60;
+// constexpr long pw_len = 8;
 
 constexpr long pw_offset = 100000000000000;
 int main() {
@@ -38,14 +39,14 @@ int main() {
 		const unsigned long step_first_pos = seed_len + (step * (step + 1)) / 2;
 		const auto step_last_pos = step_first_pos + step;
 		const auto offset = (pos - step_first_pos);
-		printf("Step %ld filled %ld to %ld, copied from %ld to %ld. ",
-			   step,
-			   step_first_pos,
-			   step_last_pos,
-			   step * 2,
-			   step);
+		// printf("Step %ld filled %ld to %ld, copied from %ld to %ld. ",
+		// 	   step,
+		// 	   step_first_pos,
+		// 	   step_last_pos,
+		// 	   step * 2,
+		// 	   step);
 
-		printf("Pos %ld copied from %ld\n", pos, step * 2 - offset);
+		// printf("Pos %ld copied from %ld\n", pos, step * 2 - offset);
 		return step * 2 - offset;
 	};
 
@@ -65,12 +66,10 @@ int main() {
 
 	for (auto p = pw_offset + pw_start - 1; p < (pw_offset + pw_start - 1 + pw_len); p++) {
 		long pos = p;
-		while (pos > seed.length()) {
-			//
-			// printf("%d == %d\n", pos_filled_from(100000000000060, seed.length()), 26534395);
+		while (pos >= seed.length()) {
 			pos = pos_filled_from(pos, seed.length());
 		}
-		printf("%c\n", seed[pos]);
+		printf("%c (%ld)\n", seed[pos], pos);
 	}
 };
 /*
@@ -115,19 +114,6 @@ We should check again that it also filled 100000000000060 + 8
 Step 14,142,135:
 Write into chars 99,999,998,250,185 to 100,000,012,392,320
 so, yes, this is the correct step
-
-Read from chars 28,284,270 to 14,142,135
-
-So, what filled chars 28,284,270 to 14,142,135?
-N = root(1 + 8(P-L)) / 2 - 1/2
-N = root(1 + 8(28284270-5)) / 2 - 1/2
-N = 7,520.7
-
-What filled char 14,142,135?
-N = root(1 + 8(14142135-5)) / 2 - 1/2
-N = 5,317.7
-
-So steps 5317 to 7521 filled the spots that our final step copied/reversed from
 
 
 
