@@ -1,16 +1,16 @@
-// #include "input.hh"
+#include "input.hh"
 
 #include <array>
 #include <string_view>
 
-constexpr std::array<std::string_view, 6> map = {
-	"...#..",
-	"......",
-	"F...F.",
-	"L..7..",
-	"......",
-	"...#..",
-};
+// constexpr std::array<std::string_view, 6> map = {
+// 	"...#..",
+// 	"......",
+// 	"F...F.",
+// 	"L..7..",
+// 	"......",
+// 	"...#..",
+// };
 
 constexpr int Height = map.size();
 constexpr int Width = map[0].size();
@@ -40,6 +40,16 @@ int main() {
 	// possible traces of each cell (bitmap)
 	std::array<std::array<uint8_t, Width>, Height> poss{};
 
+	auto dump = [&poss, &to_char]() {
+		for (auto y = 0; y < Height; y++) {
+			for (auto x = 0; x < Width; x++) {
+				auto p = poss[y][x];
+				printf("%c", to_char(p));
+			}
+			printf("\n");
+		}
+	};
+
 	// Fill poss[][] will actual states
 	for (auto y = 0; y < Height; y++) {
 		for (auto x = 0; x < Width; x++) {
@@ -62,14 +72,15 @@ int main() {
 	constexpr auto might_be_left_facing = [](char c) {
 		return (c & S) || (c & J) || (c & H);
 	};
-	constexpr auto might_be_up_facing = [](char c) {
-		return (c & L) || (c & J) || (c & V);
-	};
 	constexpr auto might_be_down_facing = [](char c) {
 		return (c & S) || (c & F) || (c & V);
 	};
+	constexpr auto might_be_up_facing = [](char c) {
+		return (c & L) || (c & J) || (c & V);
+	};
 
 	// Fill poss with possible states
+	int i = 0;
 	while (true) {
 		bool progress = false;
 
@@ -83,23 +94,29 @@ int main() {
 				if (to_char(poss[y][x]) == '.') {
 
 					uint8_t possible = poss[y][x];
+					// printf("\n%d: row %d col %d: poss %x\n", i++, y, x, possible);
 
 					if (x == 0 || !might_be_right_facing(poss[y][x - 1])) {
-						possible &= ~(H | 7 | J);
+						possible &= ~(H | S | J);
+						// printf("Can't connect left: not - 7 J: poss %x\n", possible);
 					}
 					if (x >= Width - 1 || !might_be_left_facing(poss[y][x + 1])) {
+						// printf("Can't connect right: not - F L\n");
 						possible &= ~(H | F | L);
 					}
 					if (y == 0 || !might_be_down_facing(poss[y - 1][x])) {
+						// printf("Can't connect up: not - F L\n");
 						possible &= ~(V | J | L);
 					}
 					if (y >= (Height - 1) || !might_be_up_facing(poss[y + 1][x])) {
 						possible &= ~(V | F | S);
+						// printf("Can't connect down: not | F 7L poss %x\n", possible);
 					}
 
 					if (possible != poss[y][x]) {
 						poss[y][x] = possible;
 						progress = true;
+						// dump();
 					}
 				}
 			}
@@ -107,20 +124,5 @@ int main() {
 		if (!progress)
 			break;
 	}
-
-	for (auto y = 0; y < Height; y++) {
-		for (auto x = 0; x < Width; x++) {
-			auto p = poss[y][x];
-			char c = p == H ? '-' :
-					 p == V ? '|' :
-					 p == F ? 'F' :
-					 p == L ? 'L' :
-					 p == S ? '7' :
-					 p == J ? 'J' :
-					 p == 0 ? '#' :
-							  '.';
-			printf("%c", c);
-		}
-		printf("\n");
-	}
+	dump();
 }
