@@ -4,9 +4,11 @@
 // #include "input.hh"
 
 #include <string_view>
-constexpr std::string_view seed = "12345";
-constexpr int pw_start = 60;
-constexpr int pw_len = 8;
+constexpr std::string_view seed = "abcde";
+constexpr long pw_start = 60;
+constexpr long pw_len = 8;
+
+constexpr long pw_offset = 1'000'000'000'000;
 
 // add 1'000'000'000'000
 int main() {
@@ -16,7 +18,7 @@ int main() {
 	int step = 0;
 
 	while (out.length() < pw_start + pw_len) {
-		printf("%05d: %s\n", step, out.c_str());
+		printf("%05d: %s\n", step - 1, out.c_str());
 		step++;
 		// Take N letters starting from the (N-1)th letter
 
@@ -31,12 +33,45 @@ int main() {
 	printf("Part 1: %s\n", pw.c_str());
 
 	//////////////// Part 2
-	auto step_that_filled_pos = [](long pos, int seed_len) -> int {
-		//N^2 + N - 2*(P-L) = 0
-		return std::floor(std::sqrt(1. + 8. * double(pos - seed_len)) / 2. - 0.5);
+	auto pos_filled_from = [](long pos, int seed_len) -> int {
+		// N^2 + N - 2*(P-L) = 0
+		// step 0 is the first step that copies a value
+		const long step = std::floor(std::sqrt(1. + 8. * double(pos - seed_len)) / 2. - 0.5);
+		const unsigned long step_first_pos = seed_len + (step * (step + 1)) / 2;
+		const auto step_last_pos = step_first_pos + step;
+		const auto offset = (pos - step_first_pos);
+		printf("Step %ld filled %ld to %ld, copied from %ld to %ld. ",
+			   step,
+			   step_first_pos,
+			   step_last_pos,
+			   step * 2,
+			   step);
+
+		printf("Pos %ld copied from %ld\n", pos, step * 2 - offset);
+		return step * 2 - offset;
 	};
 
-	printf("%d %d\n", step_that_filled_pos(100000000000060, 5), 14142135);
+	// GCC 16?
+	// static_assert(step_that_filled_pos(100000000000060, 5) == 14142135);
+
+	// printf("%d == %d\n", pos_filled_from(5, seed.length()), 0);
+	// printf("%d == %d\n", pos_filled_from(6, seed.length()), 2);
+	// printf("%d == %d\n", pos_filled_from(7, seed.length()), 1);
+	// printf("%d == %d\n", pos_filled_from(8, seed.length()), 4);
+	// printf("%d == %d\n", pos_filled_from(9, seed.length()), 3);
+	// printf("%d == %d\n", pos_filled_from(10, seed.length()), 2);
+	// printf("%d == %d\n", pos_filled_from(11, seed.length()), 6);
+	// printf("%d == %d\n", pos_filled_from(12, seed.length()), 5);
+	// printf("%d == %d\n", pos_filled_from(13, seed.length()), 4);
+	// printf("%d == %d\n", pos_filled_from(14, seed.length()), 3);
+
+	long pos = pw_offset + pw_start;
+	while (pos > seed.length()) {
+		//
+		// printf("%d == %d\n", pos_filled_from(100000000000060, seed.length()), 26534395);
+		pos = pos_filled_from(pos, seed.length());
+	}
+	printf("%c\n", seed[pos]);
 };
 /*
 00000: 12345
