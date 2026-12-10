@@ -1,4 +1,4 @@
-// #include "input.hh"
+#include "input.hh"
 
 #include <array>
 #include <string_view>
@@ -11,11 +11,11 @@
 // 	"......",
 // 	"...#..",
 // };
-constexpr std::array<std::string_view, 3> map = {
-	"F-7",
-	"|#|",
-	"L-J",
-};
+// constexpr std::array<std::string_view, 3> map = {
+// 	"F-7",
+// 	"|#|",
+// 	"L-J",
+// };
 
 constexpr int Height = map.size();
 constexpr int Width = map[0].size();
@@ -46,13 +46,19 @@ int main() {
 		return p == H ? 3 : p == V ? 2 : p == F ? 5 : p == L ? 11 : p == S ? 7 : p == J ? 13 : p == 0 ? 0 : 0;
 	};
 
-	constexpr auto score_map = [score_cell = score_cell](auto const &poss) -> long {
+	constexpr auto score_map = [score_cell = score_cell, to_char = to_char](auto const &poss) -> long {
 		long sum = 0;
 		for (auto y = 0; y < Height; y++) {
 			for (auto x = 0; x < Width; x++) {
 				auto p = poss[y][x];
-				// auto pos_factor = 1 + y + 1000 * x;
-				auto pos_factor = 1 + x + 1000 * y;
+				auto pos_factor = 1 + y + 1000 * x;
+				// printf("row %d col %d %c: base %d * %d = %d\n",
+				// 	   y,
+				// 	   x,
+				// 	   to_char(p),
+				// 	   score_cell(p),
+				// 	   pos_factor,
+				// 	   score_cell(p) * pos_factor);
 				sum += score_cell(p) * pos_factor;
 			}
 		}
@@ -101,6 +107,19 @@ int main() {
 		return (c & L) || (c & J) || (c & V);
 	};
 
+	constexpr auto is_right_facing = [](char c) {
+		return (c == F) || (c == L) || (c == H);
+	};
+	constexpr auto is_left_facing = [](char c) {
+		return (c == S) || (c == J) || (c == H);
+	};
+	constexpr auto is_down_facing = [](char c) {
+		return (c == S) || (c == F) || (c == V);
+	};
+	constexpr auto is_up_facing = [](char c) {
+		return (c == L) || (c == J) || (c == V);
+	};
+
 	// Fill poss with possible states
 	int i = 0;
 	while (true) {
@@ -116,7 +135,7 @@ int main() {
 				if (to_char(poss[y][x]) == '.') {
 
 					uint8_t possible = poss[y][x];
-					// printf("\n%d: row %d col %d: poss %x\n", i++, y, x, possible);
+					printf("\n%d: row %d col %d: poss %x\n", i++, y, x, possible);
 
 					if (x == 0 || !might_be_right_facing(poss[y][x - 1])) {
 						possible &= ~(H | S | J);
@@ -132,8 +151,24 @@ int main() {
 					}
 					if (y >= (Height - 1) || !might_be_up_facing(poss[y + 1][x])) {
 						possible &= ~(V | F | S);
-						// printf("Can't connect down: not | F 7L poss %x\n", possible);
+						// printf("Can't connect down: not | F 7 poss %x\n", possible);
 					}
+
+					// If it could be - and the left and right sides face it, then it's a -
+					if (x > 0 && x < Width - 1 && (possible & H) && is_right_facing(poss[y][x - 1]) &&
+						is_left_facing(poss[y][x + 1]))
+					{
+						possible = H;
+						// printf("Between [FL-] and [7J-] must be -\n");
+					}
+					if (y > 0 && y < Height - 1 && (possible & V) && is_down_facing(poss[y - 1][x]) &&
+						is_up_facing(poss[y][x + 1]))
+					{
+						possible = V;
+						// printf("Between [7F|] and [LJ|] must be |\n");
+					}
+					// TODO: corners
+					// TODO: maybe just try all 6 shapes and see if there are any failures?
 
 					if (possible != poss[y][x]) {
 						poss[y][x] = possible;
@@ -147,5 +182,6 @@ int main() {
 			break;
 	}
 	dump();
+	// Not 4449672473
 	printf("Score: %ld\n", score_map(poss));
 }
