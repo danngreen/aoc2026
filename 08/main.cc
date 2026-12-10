@@ -8,9 +8,7 @@ constexpr std::string_view seed = "abcde";
 constexpr long pw_start = 60;
 constexpr long pw_len = 8;
 
-constexpr long pw_offset = 1'000'000'000'000;
-
-// add 1'000'000'000'000
+constexpr long pw_offset = 100000000000000;
 int main() {
 	int j = 1;
 
@@ -65,13 +63,23 @@ int main() {
 	// printf("%d == %d\n", pos_filled_from(13, seed.length()), 4);
 	// printf("%d == %d\n", pos_filled_from(14, seed.length()), 3);
 
-	long pos = pw_offset + pw_start;
+	long pos = pw_offset + pw_start - 1;
 	while (pos > seed.length()) {
 		//
 		// printf("%d == %d\n", pos_filled_from(100000000000060, seed.length()), 26534395);
 		pos = pos_filled_from(pos, seed.length());
 	}
 	printf("%c\n", seed[pos]);
+
+	{
+		long pos = pw_offset + pw_start;
+		while (pos > seed.length()) {
+			//
+			// printf("%d == %d\n", pos_filled_from(100000000000060, seed.length()), 26534395);
+			pos = pos_filled_from(pos, seed.length());
+		}
+		printf("%c\n", seed[pos]);
+	}
 };
 /*
 00000: 12345
