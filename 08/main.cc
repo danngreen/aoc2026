@@ -63,16 +63,8 @@ int main() {
 	// printf("%d == %d\n", pos_filled_from(13, seed.length()), 4);
 	// printf("%d == %d\n", pos_filled_from(14, seed.length()), 3);
 
-	long pos = pw_offset + pw_start - 1;
-	while (pos > seed.length()) {
-		//
-		// printf("%d == %d\n", pos_filled_from(100000000000060, seed.length()), 26534395);
-		pos = pos_filled_from(pos, seed.length());
-	}
-	printf("%c\n", seed[pos]);
-
-	{
-		long pos = pw_offset + pw_start;
+	for (auto p = pw_offset + pw_start - 1; p < (pw_offset + pw_start - 1 + pw_len); p++) {
+		long pos = p;
 		while (pos > seed.length()) {
 			//
 			// printf("%d == %d\n", pos_filled_from(100000000000060, seed.length()), 26534395);
