@@ -1,4 +1,4 @@
-#include "input.hh"
+// #include "input.hh"
 
 #include <array>
 #include <string_view>
@@ -11,6 +11,11 @@
 // 	"......",
 // 	"...#..",
 // };
+constexpr std::array<std::string_view, 3> map = {
+	"F-7",
+	"|#|",
+	"L-J",
+};
 
 constexpr int Height = map.size();
 constexpr int Width = map[0].size();
@@ -35,6 +40,23 @@ int main() {
 			   p == J ? 'J' :
 			   p == 0 ? '#' :
 						'.';
+	};
+
+	constexpr auto score_cell = [](uint8_t p) {
+		return p == H ? 3 : p == V ? 2 : p == F ? 5 : p == L ? 11 : p == S ? 7 : p == J ? 13 : p == 0 ? 0 : 0;
+	};
+
+	constexpr auto score_map = [score_cell = score_cell](auto const &poss) -> long {
+		long sum = 0;
+		for (auto y = 0; y < Height; y++) {
+			for (auto x = 0; x < Width; x++) {
+				auto p = poss[y][x];
+				// auto pos_factor = 1 + y + 1000 * x;
+				auto pos_factor = 1 + x + 1000 * y;
+				sum += score_cell(p) * pos_factor;
+			}
+		}
+		return sum;
 	};
 
 	// possible traces of each cell (bitmap)
@@ -125,4 +147,5 @@ int main() {
 			break;
 	}
 	dump();
+	printf("Score: %ld\n", score_map(poss));
 }
