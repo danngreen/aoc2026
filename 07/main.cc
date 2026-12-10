@@ -120,6 +120,7 @@ int main() {
 	// Problem: we have 891 IDs (unknowns)
 	// but only 801 clues (matrix rows)
 	// libeigen lets us solve for just one row!
+	printf("Part 1: SHOVEL is at %g,%g\n", x[id["SHOVEL"]], y[id["SHOVEL"]]);
 	printf("Part 2: X is at %g,%g\n", x[id["X"]], y[id["X"]]);
 
 	// int i = 0;
