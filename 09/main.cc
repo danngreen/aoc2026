@@ -1,0 +1,126 @@
+// #include "input.hh"
+
+#include <array>
+#include <string_view>
+
+constexpr std::array<std::string_view, 6> map = {
+	"...#..",
+	"......",
+	"F...F.",
+	"L..7..",
+	"......",
+	"...#..",
+};
+
+constexpr int Height = map.size();
+constexpr int Width = map[0].size();
+
+int main() {
+	// Traces each damaged cell could be:
+	enum {
+		H = (1 << 5), //-
+		V = (1 << 4), //|
+		F = (1 << 3), //F
+		S = (1 << 2), //7
+		J = (1 << 1), //J
+		L = (1 << 0), //L
+	};
+
+	constexpr auto to_char = [](uint8_t p) {
+		return p == H ? '-' :
+			   p == V ? '|' :
+			   p == F ? 'F' :
+			   p == L ? 'L' :
+			   p == S ? '7' :
+			   p == J ? 'J' :
+			   p == 0 ? '#' :
+						'.';
+	};
+
+	// possible traces of each cell (bitmap)
+	std::array<std::array<uint8_t, Width>, Height> poss{};
+
+	// Fill poss[][] will actual states
+	for (auto y = 0; y < Height; y++) {
+		for (auto x = 0; x < Width; x++) {
+			auto c = map[y][x];
+			poss[y][x] = c == '-' ? H :
+						 c == '|' ? V :
+						 c == 'F' ? F :
+						 c == '7' ? S :
+						 c == 'J' ? J :
+						 c == 'L' ? L :
+						 c == '.' ? (H | V | F | S | J | L) :
+						 c == '#' ? 0 :
+									0;
+		}
+	}
+
+	constexpr auto might_be_right_facing = [](char c) {
+		return (c & F) || (c & L) || (c & H);
+	};
+	constexpr auto might_be_left_facing = [](char c) {
+		return (c & S) || (c & J) || (c & H);
+	};
+	constexpr auto might_be_up_facing = [](char c) {
+		return (c & L) || (c & J) || (c & V);
+	};
+	constexpr auto might_be_down_facing = [](char c) {
+		return (c & S) || (c & F) || (c & V);
+	};
+
+	// Fill poss with possible states
+	while (true) {
+		bool progress = false;
+
+		for (auto y = 0; y < Height; y++) {
+			auto &row = map[y];
+			for (auto x = 0; x < Width; x++) {
+				auto &c = row[x];
+				if (c == '#')
+					continue;
+
+				if (to_char(poss[y][x]) == '.') {
+
+					uint8_t possible = poss[y][x];
+
+					if (x == 0 || !might_be_right_facing(poss[y][x - 1])) {
+						possible &= ~(H | 7 | J);
+					}
+					if (x >= Width - 1 || !might_be_left_facing(poss[y][x + 1])) {
+						possible &= ~(H | F | L);
+					}
+					if (y == 0 || !might_be_down_facing(poss[y - 1][x])) {
+						possible &= ~(V | J | L);
+					}
+					if (y >= (Height - 1) || !might_be_up_facing(poss[y + 1][x])) {
+						possible &= ~(V | F | S);
+					}
+
+					if (possible != poss[y][x]) {
+						poss[y][x] = possible;
+						progress = true;
+					}
+				}
+			}
+		}
+		if (!progress)
+			break;
+	}
+
+	for (auto y = 0; y < Height; y++) {
+		for (auto x = 0; x < Width; x++) {
+			auto p = poss[y][x];
+			char c = p == H ? '-' :
+					 p == V ? '|' :
+					 p == F ? 'F' :
+					 p == L ? 'L' :
+					 p == S ? '7' :
+					 p == J ? 'J' :
+					 p == 0 ? '#' :
+							  '.';
+			printf("%c", c);
+		}
+		printf("\n");
+	}
+}
