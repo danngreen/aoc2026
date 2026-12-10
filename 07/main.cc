@@ -57,7 +57,9 @@ int main() {
 				   clue.ins);
 	}
 
-	for (auto const &idi : id) { printf("%s: %d\n", idi.first.data(), idi.second); }
+	// for (auto const &idi : id) {
+	// 	printf("%s: %d\n", idi.first.data(), idi.second);
+	// }
 
 	// x = a^-1 * bx
 	// y = a^-1 * by
@@ -66,8 +68,6 @@ int main() {
 	Eigen::VectorXd by(id.size());
 
 	printf("Discrete ids: %zu\n", id.size());
-	// Problem: we have 891 IDs (unknowns)
-	// but only 801 clues (matrix rows)
 
 	int row = 0;
 
@@ -107,27 +107,25 @@ int main() {
 				   },
 				   clue.ins);
 	}
-	//Not -8327.5,-6300.5
 	printf("%d rows\n", row);
 
 	Eigen::FullPivLU<Eigen::MatrixXd> lu(a);
 	if (!lu.isInvertible()) {
 		printf("not invertble\n");
-
-		// std::cout << a << "\n";
-		// std::cout << bx << "\n";
-		// std::cout << by << "\n";
-		return -1;
 	}
+
 	Eigen::VectorXd x = lu.solve(bx);
+	Eigen::VectorXd y = lu.solve(by);
 
-	Eigen::FullPivLU<Eigen::MatrixXd> lu2(a);
-	Eigen::VectorXd y = lu2.solve(by);
+	// Problem: we have 891 IDs (unknowns)
+	// but only 801 clues (matrix rows)
+	// libeigen lets us solve for just one row!
+	printf("Part 2: X is at %g,%g\n", x[id["X"]], y[id["X"]]);
 
-	int i = 0;
-	for (auto [xi, yi] : zip(x, y)) {
-		auto nm = std::ranges::find_if(id, [i](const auto &pair) { return pair.second == i; });
-		printf("%s,%g,%g\n", nm->first.data(), xi, yi);
-		i++;
-	}
+	// int i = 0;
+	// for (auto [xi, yi] : zip(x, y)) {
+	// 	auto nm = std::ranges::find_if(id, [i](const auto &pair) { return pair.second == i; });
+	// 	printf("%s,%g,%g\n", nm->first.data(), xi, yi);
+	// 	i++;
+	// }
 };
