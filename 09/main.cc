@@ -282,6 +282,18 @@ constexpr auto cell_num = [](std::pair<int, int> xy) -> int {
 
 static_assert(cell_num(XY(456)) == 456);
 
+enum Dir { Right = +1, Left = -1, Up = Width, Down = -Width };
+
+struct Move {
+	int cell;
+	Dir last_move;
+};
+
+// Follows already laid-down traces from start_cell, and returns end_cell and dir
+Move follow(Poss poss, int start_cell) {
+	//
+}
+
 // Check for all solutions starting with the given node
 // Has its own stack copy of poss
 constexpr auto check(Poss poss, int start_cell, std::deque<Node> &todo, int depth = 0) -> bool {
