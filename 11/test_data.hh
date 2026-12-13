@@ -16,3 +16,30 @@ constexpr auto test_ops = std::to_array<Ops>({
 	SubIfLess{4769, 2385},	  // acc = 4769 - acc if acc < 2385
 	Add{-359},				  // acc = acc + -359
 });
+
+// [11]: 2385 -> 2026
+static_assert(Add{-359}(2385) == 2026);
+static_assert(Add{-359}.inverse(2026) == PossibleInput{2385, {}});
+// [10]: 2384 -> 2385
+static_assert(SubIfLess{4769, 2385}(2384) == 2385);
+static_assert(SubIfLess{4769, 2385}.inverse(2385) == PossibleInput{2385, 2384});
+// [9]: 2384 -> 2384
+static_assert(AddIfLess{-1, 2384}(2384) == 2384);
+// static_assert(AddIfLess{-1, 2384}.inverse(2384) == PossibleInput{2384, {}});
+// [8]: 2384 -> 2384
+static_assert(SubIfLess{4765, 2382}(2384) == 2384);
+
+/*
+[0]: 415 -> 463 
+[1]: 463 -> 1075 
+[2]: 1075 -> 1034 
+[3]: 1034 -> 1547 
+[4]: 1547 -> 1547 
+[5]: 1547 -> 2390 
+[6]: 2390 -> 2383 
+[7]: 2383 -> 2384 
+[8]: 2384 -> 2384 
+[9]: 2384 -> 2384 
+[10]: 2384 -> 2385 
+[11]: 2385 -> 2026 
+*/
