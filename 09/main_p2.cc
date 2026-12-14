@@ -1,4 +1,4 @@
-// #include "input.hh"
+#include "input.hh"
 
 #include <array>
 #include <bit>
@@ -6,14 +6,14 @@
 #include <string_view>
 
 // Tests:
-constexpr std::array<std::string_view, 6> map = {
-	"...#..",
-	"......",
-	"F...F.",
-	"L..7..",
-	"......",
-	"...#..",
-};
+// constexpr std::array<std::string_view, 6> map = {
+// 	"...#..",
+// 	"......",
+// 	"F...F.",
+// 	"L..7..",
+// 	"......",
+// 	"...#..",
+// };
 // constexpr std::array<std::string_view, 3> map = {
 // 	"F-7",
 // 	"|#|",
@@ -336,11 +336,15 @@ State follow(Poss &poss, State state) {
 
 	while (true) {
 		auto [x, y] = XY(state.cell);
-		if (to_char(poss[y][x]) == '.')
+		if (to_char(poss[y][x]) == '.') {
+			// printf("Decision\n");
 			break;
+		}
 		auto next_cell = move_one(state.cell, state.last_cell, poss[y][x]);
-		if (next_cell == orig_state.cell) //looped
+		if (next_cell == orig_state.cell) { //looped
+			printf("Looped\n");
 			return orig_state;
+		}
 		state.cells_covered++;
 		state.last_cell = state.cell;
 		state.cell = next_cell;
@@ -366,7 +370,8 @@ bool make_loop(int start_cell, int last_cell, Poss &poss) {
 			if (possible & (1 << i)) {
 				auto new_state = state;
 				new_state.trace_to_try = (1 << i);
-				todo.push_back({new_state, poss});
+				todo.push_front({new_state, poss});
+				printf("Push %d,%d '%c' [%zu]\n", y, x, to_char(new_state.trace_to_try), todo.size());
 			}
 		}
 	};
@@ -379,32 +384,25 @@ bool make_loop(int start_cell, int last_cell, Poss &poss) {
 		auto saved_state = todo.back();
 		auto &state = saved_state.state;
 		todo.pop_back();
-		printf("Trying cell %d (from %d), poss %c\n", state.cell, state.last_cell, to_char(state.trace_to_try));
 		{
 			auto [x, y] = XY(state.cell);
 			saved_state.poss[y][x] = state.trace_to_try;
-			dump(saved_state.poss);
+			auto [lx, ly] = XY(state.last_cell);
+			printf("Trying %d,%d (from %d,%d), poss %c\n", x, y, lx, ly, to_char(state.trace_to_try));
+			// dump(saved_state.poss);
 		}
 
 		auto last_state = state;
 		state = follow(saved_state.poss, state);
+		printf("Cells covered = %d\n", saved_state.state.cells_covered);
 		if (state.cell == last_state.cell) {
-			if (saved_state.state.cells_covered >= Goal) {
+			if (saved_state.state.cells_covered >= Goal - 1) {
 				printf("Goal\n");
 				poss = saved_state.poss;
 				return true;
 			}
 		} else {
 			push_cell_possibilities(saved_state.poss, state);
-
-			auto [x, y] = XY(state.cell);
-			for (auto i = 0u; i < 6; i++) {
-				if (saved_state.poss[y][x] & (1 << i)) {
-					auto new_state = state;
-					new_state.trace_to_try = (1 << i);
-					todo.push_back({new_state, saved_state.poss});
-				}
-			}
 		}
 	}
 	return false;
@@ -420,7 +418,8 @@ int main() {
 	printf("Part 1 Score: %ld (%s)\n", score, done ? "done" : "not done");
 
 	// Part 2
-	make_loop(0, 6, poss);
+	// make_loop(0, 6, poss);
+	make_loop(35, 34, poss);
 	// std::deque<Node> todo;
 	// check(poss, 0, todo);
 }
