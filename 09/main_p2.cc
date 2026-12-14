@@ -5,6 +5,10 @@
 #include <deque>
 #include <string_view>
 
+#ifdef VIZ
+#include "viz/viz_solver.hh"
+#endif
+
 // Tests:
 // constexpr std::array<std::string_view, 6> map = {
 // 	"...#..",
@@ -359,10 +363,16 @@ bool make_loop(int start_cell, int last_cell, Poss &poss) {
 				auto new_state = state;
 				new_state.trace_to_try = (1 << i);
 				todo.push_front({new_state, poss});
+#ifdef VIZ
+				viz::on_push(new_state.cells_covered);
+#endif
 				// printf("Push %d,%d '%c' [%zu]\n", y, x, to_char(new_state.trace_to_try), todo.size());
 				if (todo.size() > 60000) {
 					printf("Cells covered = %d\n", new_state.cells_covered);
 					printf("Too many branches, aborting\n");
+#ifdef VIZ
+					viz::on_finish(viz::Aborted, &poss[0][0], new_state.cells_covered);
+#endif
 					abort();
 				}
 			}
@@ -371,12 +381,19 @@ bool make_loop(int start_cell, int last_cell, Poss &poss) {
 
 	State state{start_cell, last_cell, 1};
 
+#ifdef VIZ
+	viz::init(&poss[0][0], Width, Height, Goal, start_cell, last_cell);
+#endif
+
 	push_cell_possibilities(poss, state);
 
 	while (!todo.empty()) {
 		auto saved_state = todo.front();
 		auto &state = saved_state.state;
 		todo.pop_front();
+#ifdef VIZ
+		viz::on_pop(state.cells_covered);
+#endif
 		{
 			auto [x, y] = XY(state.cell);
 			saved_state.poss[y][x] = state.trace_to_try;
@@ -387,17 +404,44 @@ bool make_loop(int start_cell, int last_cell, Poss &poss) {
 
 		auto last_state = state;
 		state = follow(saved_state.poss, state);
+#ifdef VIZ
+		viz::on_iter({.grid = &saved_state.poss[0][0],
+					  .head = state.cell,
+					  .head_from = state.last_cell,
+					  .trial = last_state.cell,
+					  .trial_from = last_state.last_cell,
+					  .depth = state.cells_covered,
+					  .trace = last_state.trace_to_try,
+					  .todo = (long)todo.size()});
+#endif
 		// printf("Cells covered = %d\n", saved_state.state.cells_covered);
 		if (state.cell == last_state.cell) {
 			if (saved_state.state.cells_covered >= Goal - 1) {
 				printf("Goal\n");
 				poss = saved_state.poss;
+#ifdef VIZ
+				viz::on_finish(viz::Goal, &poss[0][0], saved_state.state.cells_covered);
+#endif
 				return true;
 			}
+#ifdef VIZ
+			else
+				viz::on_closed_loop();
+#endif
 		} else {
+#ifdef VIZ
+			auto before = todo.size();
+#endif
 			push_cell_possibilities(saved_state.poss, state);
+#ifdef VIZ
+			if (todo.size() == before)
+				viz::on_dead_end();
+#endif
 		}
 	}
+#ifdef VIZ
+	viz::on_finish(viz::Exhausted, &poss[0][0], 0);
+#endif
 	return false;
 }
 
