@@ -48,6 +48,7 @@ constexpr int NumObstacles = []() {
 	}
 	return num;
 }();
+
 constexpr int Goal = Width * Height - NumObstacles;
 
 // Traces each damaged cell could be:
@@ -94,6 +95,20 @@ constexpr auto score_map(auto const &poss) -> long {
 	}
 	return sum;
 }
+
+int cells_covered(auto const &poss) {
+	int num = 0;
+	for (auto y = 0; y < Height; y++) {
+		for (auto x = 0; x < Width; x++) {
+			if (to_char(poss[y][x]) == '#')
+				continue;
+			if (to_char(poss[y][x]) == '.')
+				continue;
+			num++;
+		}
+	}
+	return num;
+};
 
 // Fill poss[][] will actual states
 constexpr auto fill_poss(auto const &map, auto &poss) {
@@ -341,13 +356,13 @@ State follow(Poss &poss, State state) {
 			break;
 		}
 		auto next_cell = move_one(state.cell, state.last_cell, poss[y][x]);
-		if (next_cell == orig_state.cell) { //looped
-			printf("Looped\n");
-			return orig_state;
-		}
 		state.cells_covered++;
 		state.last_cell = state.cell;
 		state.cell = next_cell;
+		if (state.cell == orig_state.cell) { //looped
+			break;
+			// return orig_state;
+		}
 	}
 
 	// cell now points to an empty cell, with poss telling us what it could be
@@ -358,6 +373,7 @@ State follow(Poss &poss, State state) {
 
 // assume start_cell is a . cell and last_cell is adjacent and filled
 bool make_loop(int start_cell, int last_cell, Poss &poss) {
+
 	std::deque<SavedState> todo;
 	// push each of the possible directions we could go
 	auto push_cell_possibilities = [&todo](Poss &poss, State state) {
@@ -370,13 +386,14 @@ bool make_loop(int start_cell, int last_cell, Poss &poss) {
 			if (possible & (1 << i)) {
 				auto new_state = state;
 				new_state.trace_to_try = (1 << i);
-				todo.push_front({new_state, poss});
-				printf("Push %d,%d '%c' [%zu]\n", y, x, to_char(new_state.trace_to_try), todo.size());
+				todo.push_back({new_state, poss});
+				// printf("Push %d,%d '%c' [%zu]\n", x, y, to_char(new_state.trace_to_try), todo.size());
 			}
 		}
 	};
 
 	State state{start_cell, last_cell, 1};
+	state.cells_covered = 1; //cells_covered(poss);
 
 	push_cell_possibilities(poss, state);
 
@@ -388,16 +405,18 @@ bool make_loop(int start_cell, int last_cell, Poss &poss) {
 			auto [x, y] = XY(state.cell);
 			saved_state.poss[y][x] = state.trace_to_try;
 			auto [lx, ly] = XY(state.last_cell);
-			printf("Trying %d,%d (from %d,%d), poss %c\n", x, y, lx, ly, to_char(state.trace_to_try));
+			// printf("Trying %d,%d (from %d,%d), poss %c\n", x, y, lx, ly, to_char(state.trace_to_try));
 			// dump(saved_state.poss);
 		}
 
 		auto last_state = state;
 		state = follow(saved_state.poss, state);
-		printf("Cells covered = %d\n", saved_state.state.cells_covered);
+		// printf("Cells covered = %d\n", saved_state.state.cells_covered);
 		if (state.cell == last_state.cell) {
 			if (saved_state.state.cells_covered >= Goal - 1) {
 				printf("Goal\n");
+				printf("Cost: %ld\n", score_map(saved_state.poss));
+				dump(saved_state.poss);
 				poss = saved_state.poss;
 				return true;
 			}
@@ -419,6 +438,7 @@ int main() {
 
 	// Part 2
 	// make_loop(0, 6, poss);
+	printf("Goal: cover %d. Starting: %d\n", Goal, cells_covered(poss));
 	make_loop(35, 34, poss);
 	// std::deque<Node> todo;
 	// check(poss, 0, todo);
