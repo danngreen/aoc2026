@@ -253,7 +253,6 @@ constexpr Result solve(Poss &poss) {
 	int i = 0;
 	while (true) {
 		bool progress = false;
-		// int num_unknown = 0;
 
 		for (auto y = 0; y < Height; y++) {
 			for (auto x = 0; x < Width; x++) {
@@ -263,10 +262,8 @@ constexpr Result solve(Poss &poss) {
 					continue;
 
 				if (to_char(poss[y][x]) == '.') {
-					// num_unknown++;
 
 					uint8_t possible = find_possibilities(poss, cell_num({x, y}));
-					// printf("%d: row %d col %d: poss %x\n", i++, y, x, possible);
 
 					if (possible == 0) {
 						printf("Found impossible cell row %d col %d. Solve failed\n", y, x);
@@ -274,16 +271,8 @@ constexpr Result solve(Poss &poss) {
 					}
 
 					if (possible != poss[y][x]) {
-						// we made progress, keep going
 						poss[y][x] = possible;
 						progress = true;
-						// if (to_char(possible) != '.') {
-						// 	// printf("Set [%d][%d] to %c\n", y, x, to_char(possible));
-						// 	num_unknown--;
-						// } else {
-						// 	// printf("Set [%d][%d] to poss %x\n", y, x, possible);
-						// }
-						// dump(poss);
 					}
 				}
 			}
@@ -341,13 +330,12 @@ State follow(Poss &poss, State state) {
 			break;
 		}
 		auto next_cell = move_one(state.cell, state.last_cell, poss[y][x]);
-		if (next_cell == orig_state.cell) { //looped
-			printf("Looped\n");
-			return orig_state;
-		}
 		state.cells_covered++;
 		state.last_cell = state.cell;
 		state.cell = next_cell;
+		if (next_cell == orig_state.cell) { //looped
+			break;
+		}
 	}
 
 	// cell now points to an empty cell, with poss telling us what it could be
@@ -371,7 +359,12 @@ bool make_loop(int start_cell, int last_cell, Poss &poss) {
 				auto new_state = state;
 				new_state.trace_to_try = (1 << i);
 				todo.push_front({new_state, poss});
-				printf("Push %d,%d '%c' [%zu]\n", y, x, to_char(new_state.trace_to_try), todo.size());
+				// printf("Push %d,%d '%c' [%zu]\n", y, x, to_char(new_state.trace_to_try), todo.size());
+				if (todo.size() > 60000) {
+					printf("Cells covered = %d\n", new_state.cells_covered);
+					printf("Too many branches, aborting\n");
+					abort();
+				}
 			}
 		}
 	};
@@ -381,20 +374,20 @@ bool make_loop(int start_cell, int last_cell, Poss &poss) {
 	push_cell_possibilities(poss, state);
 
 	while (!todo.empty()) {
-		auto saved_state = todo.back();
+		auto saved_state = todo.front();
 		auto &state = saved_state.state;
-		todo.pop_back();
+		todo.pop_front();
 		{
 			auto [x, y] = XY(state.cell);
 			saved_state.poss[y][x] = state.trace_to_try;
 			auto [lx, ly] = XY(state.last_cell);
-			printf("Trying %d,%d (from %d,%d), poss %c\n", x, y, lx, ly, to_char(state.trace_to_try));
+			// printf("Trying %d,%d (from %d,%d), poss %c\n", x, y, lx, ly, to_char(state.trace_to_try));
 			// dump(saved_state.poss);
 		}
 
 		auto last_state = state;
 		state = follow(saved_state.poss, state);
-		printf("Cells covered = %d\n", saved_state.state.cells_covered);
+		// printf("Cells covered = %d\n", saved_state.state.cells_covered);
 		if (state.cell == last_state.cell) {
 			if (saved_state.state.cells_covered >= Goal - 1) {
 				printf("Goal\n");
@@ -419,7 +412,7 @@ int main() {
 
 	// Part 2
 	// make_loop(0, 6, poss);
-	make_loop(35, 34, poss);
+	make_loop(0, Width, poss);
 	// std::deque<Node> todo;
 	// check(poss, 0, todo);
 }
