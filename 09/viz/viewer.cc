@@ -5,6 +5,9 @@
 //
 //   ./build/viz_viewer [shm-path]      (default /tmp/aoc09_viz.shm, or $AOC_VIZ_SHM)
 //
+// To watch a run from its first step: AOC_VIZ_PAUSE=1 ./build/AOC
+// (the solver waits paused until you press Space or N here).
+//
 // Keys:
 //   V          publishing on/off (off = stats only; grid freezes)
 //   Space      pause / resume the solver
@@ -492,6 +495,8 @@ int main(int argc, char **argv) {
 				need_fit = true;
 				fm = {};
 				fm.head = fm.trial = at.sh->start_cell;
+				// a solver started with AOC_VIZ_PAUSE=1 is waiting for us
+				paused = at.sh->ctl.load() & Pause;
 			}
 		}
 
@@ -717,6 +722,7 @@ int main(int argc, char **argv) {
 			line(WH, "pushes %s  dead-ends %s", commas(sh->pushes.load()).c_str(),
 				 commas(sh->dead_ends.load()).c_str());
 			line(WH, "closed loops short of goal  %s", commas(sh->closed_loops.load()).c_str());
+			line(WH, "pruned (is_dead_end)  %s", commas(sh->pruned.load()).c_str());
 			py += lh / 2;
 			line(publish ? WH : RGB{255, 180, 80}, "publish %s (V)   speed %s ([ ])", publish ? "ON" : "OFF",
 				 SpeedNames[speed]);

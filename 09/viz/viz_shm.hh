@@ -12,7 +12,7 @@ namespace viz
 
 constexpr const char *DefaultPath = "/tmp/aoc09_viz.shm";
 constexpr uint32_t Magic = 0xA0C0'0902;
-constexpr uint32_t Version = 1;
+constexpr uint32_t Version = 2;
 constexpr int MaxCells = 256 * 256;
 
 // Pipe bits, same as main_p2.cc
@@ -48,6 +48,7 @@ struct alignas(64) Shared {
 	std::atomic<uint64_t> pushes;
 	std::atomic<uint64_t> dead_ends;   // follow() stopped at a cell, but nothing was pushed
 	std::atomic<uint64_t> closed_loops; // follow() came back around but cells_covered < goal
+	std::atomic<uint64_t> pruned;		// rejected by is_dead_end()
 	std::atomic<int64_t> todo_size;
 	std::atomic<int64_t> todo_max;
 	std::atomic<int32_t> depth;		 // cells_covered of the state just followed

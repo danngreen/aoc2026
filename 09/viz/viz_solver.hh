@@ -56,6 +56,9 @@ inline void init(const uint8_t *poss, int width, int height, int goal, int start
 	memcpy(g->best, poss, g_cells);
 	g->f_head = g->f_trial = g->b_head = g->b_trial = start_cell;
 	g->f_head_from = g->f_trial_from = start_from;
+	// AOC_VIZ_PAUSE=1: wait at the first iteration until the viewer resumes or steps
+	if (getenv("AOC_VIZ_PAUSE"))
+		g->ctl.store(Pause, std::memory_order_relaxed);
 	g->version = Version;
 	std::atomic_thread_fence(std::memory_order_release);
 	reinterpret_cast<std::atomic<uint32_t> *>(&g->magic)->store(Magic, std::memory_order_release);
@@ -180,6 +183,11 @@ inline void on_iter(const Frame &f) {
 inline void on_dead_end() {
 	if (g)
 		bump(g->dead_ends);
+}
+
+inline void on_pruned() {
+	if (g)
+		bump(g->pruned);
 }
 
 inline void on_closed_loop() {
