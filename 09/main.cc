@@ -282,6 +282,57 @@ constexpr auto cell_num = [](std::pair<int, int> xy) -> int {
 
 static_assert(cell_num(XY(456)) == 456);
 
+/////////////////////////////////////
+
+constexpr uint8_t find_possibilities(Poss const &poss, int cell) {
+	auto [x, y] = XY(cell);
+	uint8_t possible = poss[y][x];
+
+	// Rule out certain trace shapes, based on single neighbors
+	if (x == 0 || !might_be_right_facing(poss[y][x - 1])) {
+		possible &= ~(H | S | J);
+	}
+	if (x >= Width - 1 || !might_be_left_facing(poss[y][x + 1])) {
+		possible &= ~(H | F | L);
+	}
+	if (y == 0 || !might_be_down_facing(poss[y - 1][x])) {
+		possible &= ~(V | J | L);
+	}
+	if (y >= (Height - 1) || !might_be_up_facing(poss[y + 1][x])) {
+		possible &= ~(V | F | S);
+	}
+
+	// if cell on the left faces right, then we must face left
+	// F.    -.    L.   ->  . must be 7 J -
+	if (is_right_facing(poss, x - 1, y)) {
+		possible &= ~(V | F | L);
+	}
+
+	// if cell on the right faces left, then we must face right
+	// .7   .-    .J   ->  . must be F - L
+	if (is_left_facing(poss, x + 1, y)) {
+		possible &= ~(V | J | S);
+	}
+
+	// if cell below faces up , then we must face down
+	// .   .   .   ->  . must be F | 7
+	// |   J   L
+	if (is_up_facing(poss, x, y + 1)) {
+		possible &= ~(H | J | L);
+	}
+
+	// if cell above faces down , then we must face up
+	// |   F   7
+	// .   .   .   ->  . must be L | J
+	if (is_down_facing(poss, x, y - 1)) {
+		possible &= ~(H | F | S);
+	}
+
+	return possible;
+}
+
+/////////////////////////////////////
+
 enum Dir { Right = +1, Left = -1, Up = Width, Down = -Width };
 
 struct Move {
