@@ -302,29 +302,80 @@ struct SavedState {
 	Poss poss;
 };
 
+constexpr auto move_one = [](int cell, int last_cell, uint8_t pos) {
+	if (pos == H)
+		cell += (last_cell < cell) ? 1 : -1;
+	if (pos == V)
+		cell += (last_cell < cell) ? Width : -Width;
+	if (pos == F)
+		cell += (last_cell == cell + 1) ? Width : 1;
+	if (pos == S)
+		cell += (last_cell < cell) ? Width : -1;
+	if (pos == L)
+		cell += (last_cell < cell) ? 1 : -Width;
+	if (pos == J)
+		cell += (last_cell == cell - 1) ? -Width : -1;
+	return cell;
+};
+static_assert(move_one(100, 99, J) == 100 - Width);
+static_assert(move_one(100, 100 - Width, J) == 99);
+
+constexpr bool has_small_loops(Poss const &poss) {
+	// follow each cell, marking as visited, and reporting failure if it loops
+	std::array<std::array<bool, Width>, Height> visited{};
+	for (auto &row : visited) {
+		for (auto &v : row) {
+			v = false;
+		}
+	}
+
+	for (auto y = 0; y < Height; y++) {
+		for (auto x = 0; x < Width; x++) {
+			if (visited[y][x])
+				continue;
+			visited[y][x] = true;
+
+			if (to_char(poss[y][x]) == '.' || to_char(poss[y][x]) == '#')
+				continue;
+
+			auto start_cell = cell_num({x, y});
+			// We're on a trace. Follow it. last=cell is fine, doesn't matter which way we move
+			auto cell = cell_num({x, y});
+			auto last_cell = cell_num({x, y});
+			while (true) {
+				auto [cur_x, cur_y] = XY(cell);
+				visited[cur_y][cur_x] = true;
+				if (x == 3 && y == 3)
+					printf(
+						"HSL: check %d,%d 0x%x (%c)\n", cur_x, cur_y, poss[cur_y][cur_x], to_char(poss[cur_y][cur_x]));
+				auto p = find_possibilities(poss, cell);
+				auto next_cell = move_one(cell, last_cell, p);
+				if (next_cell == cell) {
+					// found a . cell, this is not a loop
+					if (x == 3 && y == 3)
+						printf("didnt move\n");
+					break;
+				}
+				last_cell = cell;
+				cell = next_cell;
+				if (cell == start_cell) {
+					// found a small loop, abort
+					auto [start_x, start_y] = XY(start_cell);
+					printf("Found small loop near %d,%d\n", start_x, start_y);
+					return true;
+				}
+			}
+		}
+	}
+
+	return false;
+}
+
 // Follows already laid-down traces from start_cell, and returns end_cell and dir
 // follow existing tracks and fill in spots where only one can fit (updates poss)
 // stop when we get to a decision
 State follow(Poss &poss, State state) {
 	const auto orig_state = state;
-
-	constexpr auto move_one = [](int cell, int last_cell, uint8_t pos) {
-		if (pos == H)
-			cell += (last_cell < cell) ? 1 : -1;
-		if (pos == V)
-			cell += (last_cell < cell) ? Width : -Width;
-		if (pos == F)
-			cell += (last_cell == cell + 1) ? Width : 1;
-		if (pos == S)
-			cell += (last_cell < cell) ? Width : -1;
-		if (pos == L)
-			cell += (last_cell < cell) ? 1 : -Width;
-		if (pos == J)
-			cell += (last_cell == cell - 1) ? -Width : -1;
-		return cell;
-	};
-	static_assert(move_one(100, 99, J) == 100 - Width);
-	static_assert(move_one(100, 100 - Width, J) == 99);
 
 	while (true) {
 		auto [x, y] = XY(state.cell);
@@ -337,7 +388,8 @@ State follow(Poss &poss, State state) {
 		state.last_cell = state.cell;
 		state.cell = next_cell;
 		if (next_cell == orig_state.cell) { //looped
-			state.cells_covered = orig_state.cells_covered;
+			// Subtract out the cells counted twice when we looped
+			state.cells_covered -= orig_state.cells_covered;
 			break;
 		}
 	}
@@ -416,7 +468,7 @@ bool make_loop(int start_cell, int last_cell, Poss &poss) {
 #endif
 		// printf("Cells covered = %d\n", saved_state.state.cells_covered);
 		if (state.cell == last_state.cell) {
-			if (saved_state.state.cells_covered >= Goal - 1) {
+			if (saved_state.state.cells_covered == Goal) {
 				printf("Goal\n");
 				poss = saved_state.poss;
 #ifdef VIZ
@@ -428,7 +480,7 @@ bool make_loop(int start_cell, int last_cell, Poss &poss) {
 				viz::on_closed_loop();
 #endif
 			}
-		} else if (solve(saved_state.poss) == DeadEnd) {
+		} else if (solve(saved_state.poss) == DeadEnd || has_small_loops(saved_state.poss)) {
 #ifdef VIZ
 			viz::on_pruned();
 #endif
