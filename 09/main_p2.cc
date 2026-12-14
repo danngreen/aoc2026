@@ -247,7 +247,6 @@ constexpr uint8_t find_possibilities(Poss const &poss, int cell) {
 	if (is_down_facing(poss, x, y - 1)) {
 		possible &= ~(H | F | S);
 	}
-
 	return possible;
 }
 
@@ -265,20 +264,20 @@ constexpr Result solve(Poss &poss) {
 				if (c == '#')
 					continue;
 
-				if (to_char(poss[y][x]) == '.') {
+				// if (to_char(poss[y][x]) == '.') {
 
-					uint8_t possible = find_possibilities(poss, cell_num({x, y}));
+				uint8_t possible = find_possibilities(poss, cell_num({x, y}));
 
-					if (possible == 0) {
-						printf("Found impossible cell row %d col %d. Solve failed\n", y, x);
-						return DeadEnd;
-					}
-
-					if (possible != poss[y][x]) {
-						poss[y][x] = possible;
-						progress = true;
-					}
+				if (possible == 0) {
+					printf("Found impossible cell row %d col %d. Solve failed\n", y, x);
+					return DeadEnd;
 				}
+
+				if (possible != poss[y][x]) {
+					poss[y][x] = possible;
+					progress = true;
+				}
+				// }
 			}
 		}
 		if (!progress)
@@ -338,6 +337,7 @@ State follow(Poss &poss, State state) {
 		state.last_cell = state.cell;
 		state.cell = next_cell;
 		if (next_cell == orig_state.cell) { //looped
+			state.cells_covered = orig_state.cells_covered;
 			break;
 		}
 	}
@@ -423,10 +423,14 @@ bool make_loop(int start_cell, int last_cell, Poss &poss) {
 				viz::on_finish(viz::Goal, &poss[0][0], saved_state.state.cells_covered);
 #endif
 				return true;
-			}
+			} else {
 #ifdef VIZ
-			else
 				viz::on_closed_loop();
+#endif
+			}
+		} else if (solve(saved_state.poss) == DeadEnd) {
+#ifdef VIZ
+			viz::on_pruned();
 #endif
 		} else {
 #ifdef VIZ
