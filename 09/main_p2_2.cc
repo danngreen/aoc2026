@@ -96,6 +96,17 @@ constexpr auto score_map(auto const &poss) -> long {
 	return sum;
 }
 
+constexpr int num_unknown(const auto &poss) {
+	int num = 0;
+	for (auto y = 0; y < Height; y++) {
+		for (auto x = 0; x < Width; x++) {
+			if (to_char(poss[y][x]) == '.')
+				num++;
+		}
+	}
+	return num;
+};
+
 // Fill poss[][] with actual states
 constexpr auto fill_poss(auto const &map, auto &poss) {
 	for (auto y = 0; y < Height; y++) {
@@ -303,6 +314,7 @@ constexpr auto move_one = [](int cell, int last_cell, uint8_t pos) {
 constexpr std::pair<bool, int> is_loop(int start_cell, Poss const &poss, auto &visited) {
 	int cell = start_cell;
 	int last_cell = start_cell;
+	int length = 0;
 
 	while (true) {
 		auto [cur_x, cur_y] = XY(cell);
@@ -311,15 +323,16 @@ constexpr std::pair<bool, int> is_loop(int start_cell, Poss const &poss, auto &v
 		auto next_cell = move_one(cell, last_cell, p);
 		if (next_cell == cell) {
 			// Hit a ., so it's not a loop
-			return {false, cell};
+			return {false, length};
 		}
+		length++;
 		last_cell = cell;
 		cell = next_cell;
 		if (cell == start_cell) {
 			// found a small loop, abort
 			auto [start_x, start_y] = XY(start_cell);
-			printf("Found small loop near %d,%d\n", start_x, start_y);
-			return {true, 0};
+			printf("Found small loop near %d,%d. Len=%d\n", start_x, start_y, length);
+			return {true, length};
 		}
 	}
 }
@@ -327,6 +340,8 @@ constexpr std::pair<bool, int> is_loop(int start_cell, Poss const &poss, auto &v
 constexpr bool has_small_loops(Poss const &poss) {
 	// follow each cell, marking as visited, and reporting failure if it loops
 	std::array<std::array<bool, Width>, Height> visited{};
+	int num_visited = 0;
+
 	for (auto &row : visited) {
 		for (auto &v : row) {
 			v = false;
@@ -338,6 +353,7 @@ constexpr bool has_small_loops(Poss const &poss) {
 			if (visited[y][x])
 				continue;
 			visited[y][x] = true;
+			num_visited++;
 
 			if (to_char(poss[y][x]) == '.' || to_char(poss[y][x]) == '#')
 				continue;
@@ -346,7 +362,15 @@ constexpr bool has_small_loops(Poss const &poss) {
 			// We're on a trace. Follow it. last=cell is fine, doesn't matter which way we move
 			auto cell = cell_num({x, y});
 			auto last_cell = cell_num({x, y});
-			if (auto [loop, try_cell] = is_loop(start_cell, poss, visited); loop) {
+
+			// auto num_unsolved = num_unknown(poss);
+			// if (num_unsolved == 0)
+			// 	return false;
+
+			if (auto [loop, length] = is_loop(start_cell, poss, visited); loop) {
+				if (length >= Width * Height - 1) {
+					printf("Solved: %d. Score %ld\n", length, score_map(poss));
+				}
 				return true;
 			}
 		}
@@ -432,4 +456,8 @@ int main() {
 
 	// Part 2
 	try_each_cell(poss);
+	try_each_cell(poss);
+	try_each_cell(poss);
+
+	printf("Part 2 Score: %ld\n", score_map(poss));
 }
