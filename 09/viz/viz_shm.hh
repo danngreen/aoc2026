@@ -13,20 +13,22 @@ namespace viz
 
 constexpr const char *DefaultPath = "/tmp/aoc09_viz.shm";
 constexpr uint32_t Magic = 0xA0C0'0902;
-constexpr uint32_t Version = 3;
+constexpr uint32_t Version = 4;
 constexpr int MaxCells = 256 * 256;
 
 // Pipe bits, same as main_p2.cc
 enum : uint8_t { H = 1 << 5, V = 1 << 4, F = 1 << 3, S = 1 << 2, J = 1 << 1, L = 1 << 0, All = 0x3f };
 
-enum Status : uint32_t { Running = 0, Paused = 1, Goal = 2, Exhausted = 3, Aborted = 4, Done = 5 };
+// MapSolved: scan mode, a trial's solve() returned Done (every cell decided)
+enum Status : uint32_t { Running = 0, Paused = 1, Goal = 2, Exhausted = 3, Aborted = 4, Done = 5, MapSolved = 6 };
 
 enum Mode : uint32_t { MakeLoop = 0, Scan = 1 };
 
 // Scan mode (try_each_cell): what one trial of one shape in one cell did
-enum TrialResult : int32_t { TrialNone = 0, TrialOk = 1, TrialDeadEnd = 2, TrialSmallLoop = 3 };
+enum TrialResult : int32_t { TrialNone = 0, TrialOk = 1, TrialDeadEnd = 2, TrialSmallLoop = 3, TrialSolved = 4 };
 // Scan mode: per-cell verdict after all its trials
-enum Verdict : uint8_t { Unprobed = 0, Probing = 1, Solved = 2, Ambiguous = 3, NoWinner = 4 };
+// (Solved = exactly one shape survived for this cell; MapSolvedHere = a shape tried here solved the whole map)
+enum Verdict : uint8_t { Unprobed = 0, Probing = 1, Solved = 2, Ambiguous = 3, NoWinner = 4, MapSolvedHere = 5 };
 // Scan mode: which kind of step a frame is
 enum FrameKind : int32_t { KindIter = 0, KindTrial = 1, KindVerdict = 2 };
 
@@ -122,6 +124,18 @@ struct alignas(64) Shared {
 	// per-cell results
 	uint8_t verdict[MaxCells];	// Verdict
 	uint8_t win_mask[MaxCells]; // shapes that won, for probed cells
+
+	// which try_each_cell() call this is (1-based). Each call re-creates the file.
+	std::atomic<uint32_t> pass;
+
+	// the map was solved: a trial's solve() returned Done. Carried over to later passes in the same run.
+	// The solver writes the fields below and `best` (the solved grid) before storing solved = 1 (release).
+	std::atomic<uint32_t> solved;
+	int64_t solved_score;	// score_map() of the solved grid
+	int32_t solved_cell;	// cell whose trial solved it
+	uint32_t solved_shape;	// shape tried there
+	uint32_t solved_pass;	// pass it happened in
+	uint64_t solved_step;	// step (frame number) of that trial
 };
 
 } // namespace viz

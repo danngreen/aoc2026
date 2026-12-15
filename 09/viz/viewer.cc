@@ -5,7 +5,10 @@
 // another terminal (order doesn't matter; the viewer waits for / follows restarts).
 // try_each_cell() finishes in a fraction of a second, so start it paused:
 //   AOC_VIZ_PAUSE=1 ./build/AOC      then N / M / Space here. Each step is one shape
-//   trial or one cell verdict.
+//   trial or one cell verdict. Pause/speed carry over between try_each_cell() passes.
+//   When a trial's solve() returns Done, the panel shows MAP SOLVED with the score, and
+//   that trial's frame (and the final one) draw the solved grid: the loop through the
+//   winning cell in green, the winning cell boxed in gold.
 //
 //   ./build/viz_viewer [shm-path]      (default /tmp/aoc09_viz.shm, or $AOC_VIZ_SHM)
 //
@@ -389,6 +392,7 @@ const char *status_name(uint32_t s) {
 		case Exhausted: return "EXHAUSTED (todo empty, no loop)";
 		case Aborted: return "ABORTED (too many branches)";
 		case Done: return "DONE (scan finished)";
+		case MapSolved: return "MAP SOLVED";
 	}
 	return "?";
 }
@@ -453,7 +457,15 @@ int main(int argc, char **argv) {
 	std::vector<uint8_t> before, verdict, winm;
 	std::vector<BG> cell_bg;
 	int n_trial_changed = 0, n_diff_init = 0, n_narrowed = 0;
-	Analysis an;
+	// scan mode: the solved map (shm `best` once `solved` is set)
+	bool sol = false, solved_frame = false;
+	std::vector<uint8_t> sol_grid;
+	int64_t sol_score = 0;
+	int sol_cell = -1, sol_loop = 0;
+	bool sol_closed = false;
+	uint32_t sol_shape = 0, sol_pass = 0;
+	uint64_t sol_step = 0;
+	Analysis an, sol_an;
 	uint64_t my_req = 0;
 	bool have_frame = false;
 	uint32_t last_status = 0xffffffff;
@@ -534,6 +546,7 @@ int main(int argc, char **argv) {
 				winm.assign(at.sh->win_mask, at.sh->win_mask + n);
 				if (scan)
 					show_best = false;
+				sol = solved_frame = false;
 				SDL_SetWindowTitle(win, scan ? "try_each_cell() viewer" : "make_loop() viewer");
 				// a solver started with AOC_VIZ_PAUSE=1 is waiting for us
 				paused = at.sh->ctl.load() & Pause;
@@ -608,11 +621,24 @@ int main(int argc, char **argv) {
 
 		// ---- fetch data
 		uint32_t status = sh ? sh->status.load(std::memory_order_acquire) : Running;
-		bool finished = status == Goal || status == Exhausted || status == Aborted || status == Done;
+		bool finished = status == Goal || status == Exhausted || status == Aborted || status == Done || status == MapSolved;
 		bool solver_alive = sh && (kill(sh->pid, 0) == 0 || errno == EPERM);
 
 		if (sh) {
 			int n = sh->width * sh->height;
+			if (scan && !sol && sh->solved.load(std::memory_order_acquire)) {
+				sol = true;
+				sol_grid.assign(sh->best, sh->best + n);
+				sol_score = sh->solved_score;
+				sol_cell = sh->solved_cell;
+				sol_shape = sh->solved_shape;
+				sol_pass = sh->solved_pass;
+				sol_step = sh->solved_step;
+				sol_an.run(sol_grid.data(), init.data(), sh->width, sh->height, sol_cell);
+				sol_loop = sol_an.chain_len;
+				sol_closed = sol_an.chain_closed;
+				have_frame = true;
+			}
 			if (show_best) {
 				uint64_t s1 = sh->best_seq.load(std::memory_order_acquire);
 				if (s1 != last_best_seq && !(s1 & 1)) {
@@ -702,7 +728,9 @@ int main(int argc, char **argv) {
 		}
 
 		if (sh && have_frame) {
-			an.run(grid.data(), init.data(), sh->width, sh->height, sh->start_cell);
+			solved_frame = scan && sol && grid == sol_grid;
+			// on the solved grid, walk the loop from the winning cell (drawn green, length in the panel)
+			an.run(grid.data(), init.data(), sh->width, sh->height, solved_frame ? sol_cell : sh->start_cell);
 			if (scan) {
 				int n = sh->width * sh->height;
 				cell_bg.assign(n, BG{{0, 0, 0}, false});
@@ -717,7 +745,7 @@ int main(int argc, char **argv) {
 					n_trial_changed += changed;
 					if (changed && diag)
 						cell_bg[c] = {C_TRIAL_CHANGED, true};
-					else if (verdict[c] == Solved)
+					else if (verdict[c] == Solved || verdict[c] == MapSolvedHere)
 						cell_bg[c] = {grid[c] == winm[c] ? C_V_SOLVED : C_V_MISMATCH, true};
 					else if (verdict[c] == Ambiguous)
 						cell_bg[c] = {C_V_AMBIG, true};
@@ -728,6 +756,8 @@ int main(int argc, char **argv) {
 				if (diag)
 					outline_cell(tex, sh->width, fm.fail_cell, C_FAIL);
 				outline_cell(tex, sh->width, fm.trial, C_TRIAL);
+				if (solved_frame)
+					outline_cell(tex, sh->width, sol_cell, C_HEAD);
 			} else {
 				draw_grid(tex, grid.data(), an, diag);
 				outline_cell(tex, sh->width, sh->start_cell, C_START);
@@ -767,6 +797,25 @@ int main(int argc, char **argv) {
 			SDL_SetTextureScaleMode(tex.tex, zoom >= 1 ? SDL_ScaleModeNearest : SDL_ScaleModeLinear);
 			SDL_FRect dst{ox, oy, tex.w * zoom, tex.h * zoom};
 			SDL_RenderCopyF(ren, tex.tex, nullptr, &dst);
+			if (solved_frame) {
+				// green frame around the map, and a banner in the corner
+				SDL_SetRenderDrawColor(ren, 80, 255, 120, 255);
+				for (int i = 0; i < int(3 * scale); i++) {
+					SDL_FRect fr{dst.x - i - 1, dst.y - i - 1, dst.w + 2 * i + 2, dst.h + 2 * i + 2};
+					SDL_RenderDrawRectF(ren, &fr);
+				}
+				int bx = int(10 * scale), by = int(10 * scale);
+				SDL_SetRenderDrawColor(ren, 10, 40, 18, 235);
+				SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_BLEND);
+				SDL_Rect br{bx - int(6 * scale), by - int(4 * scale), int(540 * scale), 2 * text.line_h + int(8 * scale)};
+				SDL_RenderFillRect(ren, &br);
+				SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
+				text.draw(bx, by, {80, 255, 120}, "MAP SOLVED   score %s", commas(uint64_t(sol_score)).c_str());
+				bool full = an.chain_closed && an.chain_len == sh->goal;
+				text.draw(bx, by + text.line_h, full ? RGB{200, 240, 210} : RGB{255, 180, 80},
+						  "loop through r%d c%d: %d of %d cells%s", sol_cell / sh->width, sol_cell % sh->width,
+						  an.chain_len, sh->goal, !an.chain_closed ? ", NOT closed" : full ? "" : " (other loops exist)");
+			}
 			SDL_RenderSetClipRect(ren, nullptr);
 			if (!publish && !show_best && !finished)
 				text.draw(int(10 * scale), int(10 * scale), {255, 180, 80}, "publishing OFF (V) - grid frozen");
@@ -790,7 +839,7 @@ int main(int argc, char **argv) {
 		RGB WH{220, 220, 225}, GR{140, 140, 150}, YE{255, 220, 0};
 
 		if (sh) {
-			RGB sc = status == Goal ? RGB{80, 255, 120} : status == Done ? RGB{120, 200, 255} : finished ? RGB{255, 80, 80} : paused ? YE : WH;
+			RGB sc = status == Goal || status == MapSolved ? RGB{80, 255, 120} : status == Done ? RGB{120, 200, 255} : finished ? RGB{255, 80, 80} : paused ? YE : WH;
 			const char *st = status_name(status);
 			if (!solver_alive && !finished)
 				st = "SOLVER NOT RUNNING (exited / killed)";
@@ -810,7 +859,18 @@ int main(int argc, char **argv) {
 				uint64_t probed = sh->cells_probed.load(), solved = sh->cells_solved.load(),
 						 ambig = sh->cells_ambiguous.load(), none = sh->cells_nowinner.load();
 				int total = std::max(sh->undecided_start, 1);
-				line(GR, "try_each_cell(): %d undecided cells at start", sh->undecided_start);
+				line(GR, "try_each_cell() pass %u: %d undecided cells at start", sh->pass.load(), sh->undecided_start);
+				if (sol) {
+					py += lh / 2;
+					line({80, 255, 120}, "MAP SOLVED   score %s", commas(uint64_t(sol_score)).c_str());
+					line({200, 240, 210}, "  pass %u step %s: '%c' at %s", sol_pass, commas(sol_step).c_str(),
+						 to_char(uint8_t(sol_shape)), xy(sol_cell, b1));
+					bool full = sol_closed && sol_loop == sh->goal;
+					line(full ? RGB{200, 240, 210} : RGB{255, 180, 80}, "  loop %d cells%s, goal %d%s", sol_loop,
+						 sol_closed ? " (closed)" : " (NOT closed)", sh->goal, full ? "  = one loop" : "");
+					if (!solved_frame)
+						line(GR, "  (solved grid shows on step %s and at the end)", commas(sol_step).c_str());
+				}
 				py += lh / 2;
 				line(WH, "steps        %s  (%s/s)", commas(it).c_str(), commas(uint64_t(rate)).c_str());
 				line(WH, "probing      %s  (cell %d of %d)", xy(sh->probe_cell.load(), b1), sh->probe_index.load(),
@@ -857,15 +917,19 @@ int main(int argc, char **argv) {
 
 				line(GR, "--- frame (step %s) ---", commas(fm.iter).c_str());
 				if (fm.kind == KindTrial) {
-					static const char *rn[] = {"?", "OK", "DEAD END", "SMALL LOOP"};
-					RGB rc = fm.result == TrialOk ? RGB{80, 220, 120} : RGB{240, 90, 90};
+					static const char *rn[] = {"?", "OK", "DEAD END", "SMALL LOOP", "SOLVED THE MAP"};
+					RGB rc = fm.result == TrialSolved ? RGB{80, 255, 120} : fm.result == TrialOk ? RGB{80, 220, 120} : RGB{240, 90, 90};
 					line(C_TRIAL, "trial  %s  mask %s  try '%c'%s", xy(fm.trial, b1), poss_str(uint8_t(fm.orig)).c_str(),
 						 to_char(uint8_t(fm.trace)), fm.in_mask ? "" : "  (NOT in mask)");
-					line(rc, "  -> %s", rn[std::clamp(fm.result, 0, 3)]);
+					line(rc, "  -> %s", rn[std::clamp(fm.result, 0, 4)]);
 					if (fm.result == TrialDeadEnd)
 						line(C_FAIL, "  first cell with no options: %s", fm.fail_cell >= 0 ? xy(fm.fail_cell, b2) : "(not sampled)");
 					line({90, 190, 240}, "  solve() changed %d other cells", n_trial_changed);
 					line(WH, "  winners so far: %s", fm.win ? poss_str(uint8_t(fm.win)).c_str() : "none");
+				} else if (fm.kind == KindVerdict && fm.trial >= 0 && verdict[fm.trial] == MapSolvedHere) {
+					line(C_TRIAL, "verdict %s  mask %s", xy(fm.trial, b1), poss_str(uint8_t(fm.orig)).c_str());
+					line({80, 255, 120}, "  '%c' solved the map", to_char(uint8_t(fm.win)));
+					line(GR, "  scan stops here");
 				} else if (fm.kind == KindVerdict) {
 					int nw = std::popcount(fm.win);
 					RGB vc = nw == 1 ? RGB{80, 220, 120} : nw > 1 ? RGB{230, 200, 80} : RGB{240, 90, 90};
@@ -891,8 +955,8 @@ int main(int argc, char **argv) {
 					int cx = int(std::floor((mouse_x - ox) / zoom / CS)), cy = int(std::floor((mouse_y - oy) / zoom / CS));
 					if (cx >= 0 && cy >= 0 && cx < sh->width && cy < sh->height) {
 						int c = cy * W + cx;
-						static const char *vn[] = {"not probed", "probing", "solved", "ambiguous", "no winner"};
-						line(WH, "cursor r%d c%d  cell %d  [%s]", cy, cx, c, init[c] == 0 ? "obstacle" : vn[std::min<int>(verdict[c], 4)]);
+						static const char *vn[] = {"not probed", "probing", "solved", "ambiguous", "no winner", "solved the map"};
+						line(WH, "cursor r%d c%d  cell %d  [%s]", cy, cx, c, init[c] == 0 ? "obstacle" : vn[std::min<int>(verdict[c], 5)]);
 						line(WH, "  now: %s   start: %s", poss_str(grid[c]).c_str(), poss_str(init[c]).c_str());
 						if (verdict[c] >= Solved)
 							line(WH, "  winners: %s", winm[c] ? poss_str(winm[c]).c_str() : "none");
@@ -916,6 +980,8 @@ int main(int argc, char **argv) {
 				line({90, 190, 240}, "  cyan bg     changed by this trial's solve()");
 				line(C_FAIL, "  red box     first cell left with no options");
 				line(C_TRIAL, "  orange box  cell being probed");
+				line(C_HEAD, "  gold box    shape that solved the map");
+				line(C_CHAIN, "  green pipe  solved loop (on the solved grid)");
 				line(C_FIXED, "  grey        pipe as it was at the start");
 				line(C_ORPHAN, "  blue        set/narrowed since the start");
 				line(C_BROKEN, "  magenta     pipe end that can't connect");

@@ -33,6 +33,17 @@ inline void init(const uint8_t *poss, int width, int height, int goal, int start
 		fprintf(stderr, "viz: grid too large\n");
 		return;
 	}
+	// Called again in the same run (try_each_cell() runs several passes): keep the viewer's pause/speed
+	// settings so the next pass doesn't race past before the viewer re-attaches.
+	uint32_t carry_ctl = 0, carry_delay = 0;
+	bool carry = false;
+	if (g) {
+		carry = true;
+		carry_ctl = g->ctl.load(std::memory_order_relaxed);
+		carry_delay = g->delay_us.load(std::memory_order_relaxed);
+		munmap(g, sizeof(Shared));
+		g = nullptr;
+	}
 	unlink(path); // fresh inode each run, so an attached viewer notices the restart
 	int fd = open(path, O_RDWR | O_CREAT | O_TRUNC, 0644);
 	if (fd < 0 || ftruncate(fd, sizeof(Shared)) != 0) {
@@ -65,7 +76,10 @@ inline void init(const uint8_t *poss, int width, int height, int goal, int start
 		if (poss[c] && !std::has_single_bit(poss[c]))
 			g->undecided_start++;
 	// AOC_VIZ_PAUSE=1: wait at the first iteration until the viewer resumes or steps
-	if (getenv("AOC_VIZ_PAUSE"))
+	if (carry) {
+		g->ctl.store(carry_ctl, std::memory_order_relaxed);
+		g->delay_us.store(carry_delay, std::memory_order_relaxed);
+	} else if (getenv("AOC_VIZ_PAUSE"))
 		g->ctl.store(Pause, std::memory_order_relaxed);
 	g->version = Version;
 	std::atomic_thread_fence(std::memory_order_release);
@@ -221,9 +235,18 @@ inline void on_closed_loop() {
 
 // Final state: publish it and keep servicing the viewer for a moment isn't
 // needed -- the viewer keeps showing the last frame. Just publish unconditionally.
+inline uint8_t g_solved_grid[MaxCells];
+inline bool g_solved = false;
+
+// Scan mode: if on_solved() was called (in this pass or an earlier one), this shows the solved grid
+// with status MapSolved instead of `grid` / `st`.
 inline void on_finish(Status st, const uint8_t *grid, int depth) {
 	if (!g)
 		return;
+	if (g->mode == Scan && g_solved) {
+		st = MapSolved;
+		grid = g_solved_grid;
+	}
 	Frame f{grid, -1, -1, -1, -1, depth, 0, 0};
 	write_frame(f);
 	g->frame_ack.store(g->frame_req.load(std::memory_order_acquire), std::memory_order_release);
@@ -235,9 +258,33 @@ inline void on_finish(Status st, const uint8_t *grid, int depth) {
 
 inline uint8_t g_before[MaxCells];
 inline uint8_t g_probe_orig = 0;
+inline uint32_t g_pass = 0;
+inline int64_t g_solved_score = 0;
+inline int32_t g_solved_cell = -1;
+inline uint8_t g_solved_shape = 0;
+inline uint32_t g_solved_pass = 0;
+inline uint64_t g_solved_step = 0;
 
+inline void publish_solved() {
+	if (!g || !g_solved)
+		return;
+	memcpy(g->best, g_solved_grid, g_cells);
+	g->solved_score = g_solved_score;
+	g->solved_cell = g_solved_cell;
+	g->solved_shape = g_solved_shape;
+	g->solved_pass = g_solved_pass;
+	g->solved_step = g_solved_step;
+	g->solved.store(1, std::memory_order_release);
+}
+
+// Each call is one pass; the shared file is re-created, but the pass number, the viewer's
+// pause/speed and any solved map carry over.
 inline void init_scan(const uint8_t *poss, int width, int height, int goal) {
 	init(poss, width, height, goal, -1, -1, Scan);
+	if (!g)
+		return;
+	g->pass.store(++g_pass, std::memory_order_relaxed);
+	publish_solved();
 }
 
 // True when the next frame may be shown (paused, slowed, or the viewer is waiting for one).
@@ -278,7 +325,12 @@ inline void on_trial(const uint8_t *grid, int cell, uint8_t shape, TrialResult r
 	if (!g)
 		return;
 	bump(g->trials);
-	bump(result == TrialOk ? g->trial_ok : result == TrialDeadEnd ? g->trial_dead : g->trial_loop);
+	if (result == TrialOk)
+		bump(g->trial_ok);
+	else if (result == TrialDeadEnd)
+		bump(g->trial_dead);
+	else if (result == TrialSmallLoop)
+		bump(g->trial_loop);
 	if (!(g_probe_orig & shape))
 		bump(g->trial_outside);
 	Frame f{grid, cell, -1, cell, -1, 0, shape, 0};
@@ -292,10 +344,37 @@ inline void on_trial(const uint8_t *grid, int cell, uint8_t shape, TrialResult r
 	tick(f);
 }
 
+// A trial's solve() returned Done: the whole map is decided. Call before that trial's on_trial()
+// (with TrialSolved). grid = the solved map; shape = the shape tried in the probe cell.
+inline void on_solved(const uint8_t *grid, uint8_t shape, int64_t score) {
+	if (!g)
+		return;
+	g_solved = true;
+	memcpy(g_solved_grid, grid, g_cells);
+	g_solved_score = score;
+	g_solved_cell = g->probe_cell.load(std::memory_order_relaxed);
+	g_solved_shape = shape;
+	g_solved_pass = g_pass;
+	g_solved_step = g_iter + 1; // the on_trial() frame that follows
+	publish_solved();
+}
+
 // All shapes of one cell tried. left = what the solver leaves in the cell.
+// If this cell's trial solved the map, the frame shows the solved grid.
 inline void on_verdict(const uint8_t *grid, int cell, uint8_t win, uint8_t left) {
 	if (!g)
 		return;
+	if (g_solved && g_solved_pass == g_pass && cell == g_solved_cell) {
+		g->verdict[cell] = MapSolvedHere;
+		g->win_mask[cell] = g_solved_shape;
+		Frame f{g_solved_grid, cell, -1, cell, -1, 0, 0, 0};
+		f.kind = KindVerdict;
+		f.orig = g_probe_orig;
+		f.win = g_solved_shape;
+		f.left = g_solved_grid[cell];
+		tick(f);
+		return;
+	}
 	int n = std::popcount(win);
 	Verdict v = n == 1 ? Solved : n > 1 ? Ambiguous : NoWinner;
 	g->verdict[cell] = v;

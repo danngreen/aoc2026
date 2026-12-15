@@ -402,26 +402,28 @@ void try_each_cell(Poss &poss) {
 		return -1;
 	};
 
-	for (auto y = 0; y < Height; y++) {
-		for (auto x = 0; x < Width; x++) {
+	bool solved = false;
+	for (auto y = 0; y < Height && !solved; y++) {
+		for (auto x = 0; x < Width && !solved; x++) {
 			const auto p = poss[y][x];
 			if (to_char(p) == '.') {
 				uint8_t win = 0;
 				auto win_poss = poss;
 				viz::on_probe(cell_num({x, y}), p, ++viz_probe_index);
-				for (auto bit = 0; bit < 6; bit++) {
+				for (auto bit = 0; bit < 6 && !solved; bit++) {
 					if (p & (1 << bit)) {
 						auto try_poss = poss;
 						try_poss[y][x] = 1 << bit;
 						printf("%d,%d (0x%x): try %c\n", x, y, p, to_char(1 << bit));
 						viz::before_trial(&try_poss[0][0]);
 						auto res = solve(try_poss);
-						const bool solved = res == Done;
+						solved = res == Done;
 						const bool dead_end = res == DeadEnd;
 						const bool small_loop = !solved && !dead_end && has_small_loops(try_poss);
 						if (solved) {
+							win_poss = try_poss;
 							printf("Solved! Cost = %ld\n", score_map(try_poss));
-							dump(try_poss);
+							viz::on_solved(&try_poss[0][0], uint8_t(1 << bit), score_map(try_poss));
 						} else if (dead_end || small_loop) {
 							// didn't work
 							// p &= ~(1 << bit);
@@ -440,6 +442,7 @@ void try_each_cell(Poss &poss) {
 						viz::on_trial(&try_poss[0][0],
 									  cell_num({x, y}),
 									  uint8_t(1 << bit),
+									  solved	 ? viz::TrialSolved :
 									  dead_end	 ? viz::TrialDeadEnd :
 									  small_loop ? viz::TrialSmallLoop :
 												   viz::TrialOk,
@@ -447,10 +450,12 @@ void try_each_cell(Poss &poss) {
 									  win);
 					}
 				}
-				if (win) {
-					poss = win_poss;
-				} else {
-					printf("Can't figure out %d,%d,\n", y, x);
+				if (!solved) {
+					if (win) {
+						poss = win_poss;
+					} else {
+						printf("Can't figure out %d,%d,\n", y, x);
+					}
 				}
 				viz::on_verdict(&poss[0][0], cell_num({x, y}), win, poss[y][x]);
 			}
