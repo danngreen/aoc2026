@@ -10,10 +10,12 @@
 
 #include "input.hh"
 #include "test_data.hh"
+#include "util/overloaded.hh"
 #include <algorithm>
 #include <ranges>
 #include <set>
 #include <span>
+#include <vector>
 
 int main() {
 
@@ -62,12 +64,14 @@ int main() {
 			vals = new_vals;
 
 			printf("[%d]: %zu solutions\n", i--, vals.size());
-			for (auto v : vals)
+
+			for (auto v : vals) {
 				printf("%ld ", v);
+			}
 			printf("\n");
 
-			// if (i == ops.size() - 9)
-			// 	break;
+			if (i == ops.size() - 60)
+				break;
 		}
 		return vals;
 	};
@@ -77,6 +81,61 @@ int main() {
 	auto vals = solve_rev(2026, ops);
 	printf("Part 2: %zu solutions\n", vals.size());
 
+	long cnt = 0;
+	for (auto const &op : ops) {
+		cnt += std::visit(overloaded{
+							  [](Add const &o) { return 0; },
+							  [](AddIfLess const &o) { return o.x < 0 ? 1 : 0; },
+							  [](AddIfGreater const &o) { return o.x > 0 ? 1 : 0; },
+							  [](Sub const &o) { return 0; },
+							  [](SubIfLess const &o) { return 1; },
+							  [](SubIfGreater const &o) { return 1; },
+						  },
+						  op);
+	}
+	printf("Part 2 bifurcates %ld times\n", cnt);
+
+	struct Range {
+		long min;
+		long max;
+	};
+
+	constexpr auto step_range_rev = [](std::span<const Range> ranges, Ops op) -> std::vector<Range> {
+		constexpr auto calc_rev = [](long input, Ops op) -> PossibleInput {
+			return std::visit([=](auto o) { return o.inverse(input); }, op);
+		};
+
+		std::vector<Range> new_range;
+		for (auto range : ranges) {
+
+			auto low = calc_rev(range.min, op);
+			auto high = calc_rev(range.max, op);
+		}
+
+		return new_range;
+	};
+
+	/*
+	auto solve_rev = [step_rev = step_rev](long init, std::span<const Ops> ops) {
+		std::vector<Range> ranges{{init, init}};
+
+		int i = ops.size() - 1;
+
+		for (auto &op : std::views::reverse(ops)) {
+			auto new_vals = step_rev(ranges, op);
+			vals = new_vals;
+
+			printf("[%d]: %zu solutions\n", i--, vals.size());
+			for (auto v : vals)
+				printf("%ld ", v);
+			printf("\n");
+
+			// if (i == ops.size() - 9)
+			// 	break;
+		}
+		return vals;
+	};
+*/
 	// auto solve_verbose = [](long init, std::span<const Ops> ops) {
 	// 	constexpr auto calc = [](long input, Ops op) -> long {
 	// 		return std::visit([=](auto o) { return o(input); }, op);
