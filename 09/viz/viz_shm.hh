@@ -1,6 +1,7 @@
 #pragma once
-// Shared-memory layout between the solver (main_p2.cc built with -DVIZ) and the
-// viewer (viz_viewer). The solver creates the file and mmaps it; the viewer
+// Shared-memory layout between the solver and the viewer (viz_viewer).
+// Two solver modes share it: make_loop() in main_p2.cc (Mode::MakeLoop) and
+// try_each_cell() in main_p2_2.cc (Mode::Scan). The solver creates the file and mmaps it; the viewer
 // mmaps the same file. Both are single-writer per field, so relaxed atomics are
 // enough everywhere except the frame handshake (acquire/release).
 
@@ -12,13 +13,22 @@ namespace viz
 
 constexpr const char *DefaultPath = "/tmp/aoc09_viz.shm";
 constexpr uint32_t Magic = 0xA0C0'0902;
-constexpr uint32_t Version = 2;
+constexpr uint32_t Version = 3;
 constexpr int MaxCells = 256 * 256;
 
 // Pipe bits, same as main_p2.cc
 enum : uint8_t { H = 1 << 5, V = 1 << 4, F = 1 << 3, S = 1 << 2, J = 1 << 1, L = 1 << 0, All = 0x3f };
 
-enum Status : uint32_t { Running = 0, Paused = 1, Goal = 2, Exhausted = 3, Aborted = 4 };
+enum Status : uint32_t { Running = 0, Paused = 1, Goal = 2, Exhausted = 3, Aborted = 4, Done = 5 };
+
+enum Mode : uint32_t { MakeLoop = 0, Scan = 1 };
+
+// Scan mode (try_each_cell): what one trial of one shape in one cell did
+enum TrialResult : int32_t { TrialNone = 0, TrialOk = 1, TrialDeadEnd = 2, TrialSmallLoop = 3 };
+// Scan mode: per-cell verdict after all its trials
+enum Verdict : uint8_t { Unprobed = 0, Probing = 1, Solved = 2, Ambiguous = 3, NoWinner = 4 };
+// Scan mode: which kind of step a frame is
+enum FrameKind : int32_t { KindIter = 0, KindTrial = 1, KindVerdict = 2 };
 
 // ctl bits (viewer -> solver). Non-zero ctl sends the solver into the slow path.
 enum Ctl : uint32_t { Publish = 1 << 0, Pause = 1 << 1, Slow = 1 << 2 };
@@ -80,6 +90,38 @@ struct alignas(64) Shared {
 
 	// number of entries on the todo stack, by cells_covered
 	std::atomic<uint32_t> hist[MaxCells + 1];
+
+	// ================= scan mode (try_each_cell). Unused in make_loop mode. =================
+	uint32_t mode;			  // Mode, written once at init
+	int32_t undecided_start; // undecided cells when the scan began
+
+	// live counters
+	std::atomic<uint64_t> trials;		  // shapes tried
+	std::atomic<uint64_t> trial_ok;		  // solve() not DeadEnd and no small loops
+	std::atomic<uint64_t> trial_dead;	  // solve() == DeadEnd
+	std::atomic<uint64_t> trial_loop;	  // has_small_loops()
+	std::atomic<uint64_t> trial_outside; // shape was not in the cell's mask when the cell was probed
+	std::atomic<uint64_t> cells_probed;
+	std::atomic<uint64_t> cells_solved;	   // exactly one shape won
+	std::atomic<uint64_t> cells_ambiguous; // more than one shape won
+	std::atomic<uint64_t> cells_nowinner;  // no shape won
+	std::atomic<uint64_t> cells_mismatch;  // solved, but the value left in the cell isn't the winner
+	std::atomic<int32_t> probe_cell;
+	std::atomic<int32_t> probe_index; // 1-based index of probe_cell among the undecided cells
+
+	// frame extras (valid with the frame, like f_*)
+	int32_t f_kind;		 // FrameKind
+	int32_t f_result;	 // TrialResult (KindTrial)
+	int32_t f_in_mask;	 // tried shape was in the probe cell's original mask (KindTrial)
+	int32_t f_fail_cell; // first cell with no possibilities after a DeadEnd, else -1 (KindTrial)
+	uint32_t f_orig;	 // probe cell's mask before its trials
+	uint32_t f_win;		 // shapes that won so far / in total (KindVerdict)
+	uint32_t f_left;	 // value left in the probe cell after the verdict (KindVerdict)
+	uint8_t f_before[MaxCells]; // grid just before this trial's solve() (KindTrial)
+
+	// per-cell results
+	uint8_t verdict[MaxCells];	// Verdict
+	uint8_t win_mask[MaxCells]; // shapes that won, for probed cells
 };
 
 } // namespace viz

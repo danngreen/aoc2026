@@ -1,7 +1,11 @@
-// Real-time viewer for make_loop() in main_p2.cc.
+// Real-time viewer for make_loop() in main_p2.cc and try_each_cell() in main_p2_2.cc
+// (the solver tells the viewer which one it is running; see Mode in viz_shm.hh).
 //
 // Build the solver with -DVIZ (cmake -DVIZ=ON), run it, then run this viewer in
 // another terminal (order doesn't matter; the viewer waits for / follows restarts).
+// try_each_cell() finishes in a fraction of a second, so start it paused:
+//   AOC_VIZ_PAUSE=1 ./build/AOC      then N / M / Space here. Each step is one shape
+//   trial or one cell verdict.
 //
 //   ./build/viz_viewer [shm-path]      (default /tmp/aoc09_viz.shm, or $AOC_VIZ_SHM)
 //
@@ -13,11 +17,14 @@
 //   Space      pause / resume the solver
 //   N / Right  single step (pauses first)      M  step 100
 //   [ ]        slower / faster (full speed .. 2 iterations/s)
-//   B          show best-so-far state vs current state
+//   B          show best-so-far state vs current state (make_loop only)
 //   D          diagnostic overlays on/off
 //   F          follow the head (zoomed in)     0  fit whole grid
 //   wheel      zoom at cursor                  drag  pan
 //   Q / Esc    quit (solver keeps running at full speed)
+//
+// Dev hooks: AOC_VIZ_SCREENSHOT=out.bmp saves one rendered frame and exits;
+// AOC_VIZ_FOLLOW=1 starts in follow mode.
 
 #include "viz_shm.hh"
 
@@ -260,6 +267,9 @@ constexpr uint32_t pack(RGB c) { return 0xff000000u | (c.r << 16) | (c.g << 8) |
 constexpr RGB C_BG{14, 16, 22}, C_OBST{58, 58, 70}, C_DOOM_BG{120, 24, 24}, C_IMPOSS{230, 40, 40},
 	C_CHAIN{80, 220, 120}, C_FIXED{150, 150, 165}, C_ORPHAN{90, 170, 255}, C_BROKEN{255, 60, 255},
 	C_HEAD{255, 220, 0}, C_TRIAL{255, 140, 0}, C_START{255, 255, 255}, C_CHAIN_BG{18, 34, 24};
+// scan mode: verdict backgrounds, this trial's solve() footprint, and the cell solve() gave up on
+constexpr RGB C_V_SOLVED{24, 70, 36}, C_V_AMBIG{78, 66, 18}, C_V_NONE{86, 22, 30}, C_V_MISMATCH{120, 40, 120},
+	C_TRIAL_CHANGED{20, 74, 104}, C_FAIL{255, 50, 50};
 
 struct Texture {
 	SDL_Texture *tex = nullptr;
@@ -267,7 +277,14 @@ struct Texture {
 	std::vector<uint32_t> px;
 };
 
-void draw_grid(Texture &t, const uint8_t *g, const Analysis &a, bool diag) {
+// cell_bg (optional): per-cell background, alpha 0 = none. init (optional): dots of undecided cells
+// narrowed since the start are drawn blue.
+struct BG {
+	RGB c;
+	bool on;
+};
+void draw_grid(Texture &t, const uint8_t *g, const Analysis &a, bool diag, const BG *cell_bg = nullptr,
+			   const uint8_t *init = nullptr) {
 	int W = a.w, Hh = a.h;
 	t.px.assign(size_t(W * CS) * (Hh * CS), pack(C_BG));
 	auto fill = [&](int x0, int y0, int x1, int y1, RGB c) {
@@ -279,6 +296,8 @@ void draw_grid(Texture &t, const uint8_t *g, const Analysis &a, bool diag) {
 	for (int c = 0; c < W * Hh; c++) {
 		int x0 = (c % W) * CS, y0 = (c / W) * CS;
 		uint8_t b = g[c];
+		if (cell_bg && cell_bg[c].on && a.cls[c] != Obstacle)
+			fill(x0, y0, x0 + CS, y0 + CS, cell_bg[c].c);
 		switch (a.cls[c]) {
 			case Obstacle: fill(x0 + 1, y0 + 1, x0 + CS - 1, y0 + CS - 1, C_OBST); break;
 			case Impossible: fill(x0, y0, x0 + CS, y0 + CS, diag ? C_IMPOSS : C_BG); break;
@@ -288,7 +307,10 @@ void draw_grid(Texture &t, const uint8_t *g, const Analysis &a, bool diag) {
 					fill(x0, y0, x0 + CS, y0 + CS, C_DOOM_BG);
 				int pc = std::popcount(b);			// 2..6 possibilities
 				uint8_t v = uint8_t(150 - pc * 18); // fewer options = brighter dot
-				fill(x0 + 3, y0 + 3, x0 + 5, y0 + 5, {v, v, uint8_t(v + 20)});
+				if (init && init[c] != b)
+					fill(x0 + 2, y0 + 2, x0 + 6, y0 + 6, {60, 120, 210}); // narrowed since the start
+				else
+					fill(x0 + 3, y0 + 3, x0 + 5, y0 + 5, {v, v, uint8_t(v + 20)});
 				break;
 			}
 			default: {
@@ -366,6 +388,7 @@ const char *status_name(uint32_t s) {
 		case Goal: return "GOAL FOUND";
 		case Exhausted: return "EXHAUSTED (todo empty, no loop)";
 		case Aborted: return "ABORTED (too many branches)";
+		case Done: return "DONE (scan finished)";
 	}
 	return "?";
 }
@@ -418,11 +441,18 @@ int main(int argc, char **argv) {
 		fprintf(stderr, "viewer: no font found, panel text disabled\n");
 
 	// viewer-side desired control state (re-applied every frame so it survives solver restarts)
-	bool publish = true, paused = false, show_best = false, diag = true, follow = false;
+	bool publish = true, paused = false, show_best = false, diag = true, follow = getenv("AOC_VIZ_FOLLOW") != nullptr;
 	int speed = 0;
+	const char *shot_path = getenv("AOC_VIZ_SCREENSHOT");
+	int shot_countdown = 25; // frames to wait (frame handshake) before saving
 
 	Texture tex;
 	std::vector<uint8_t> grid, init;
+	// scan mode
+	bool scan = false;
+	std::vector<uint8_t> before, verdict, winm;
+	std::vector<BG> cell_bg;
+	int n_trial_changed = 0, n_diff_init = 0, n_narrowed = 0;
 	Analysis an;
 	uint64_t my_req = 0;
 	bool have_frame = false;
@@ -435,6 +465,8 @@ int main(int argc, char **argv) {
 		int head, head_from, trial, trial_from, depth;
 		uint32_t trace;
 		int64_t todo;
+		int32_t kind, result, in_mask, fail_cell;
+		uint32_t orig, win, left;
 	} fm{};
 
 	// view transform (texture px -> screen px)
@@ -495,6 +527,14 @@ int main(int argc, char **argv) {
 				need_fit = true;
 				fm = {};
 				fm.head = fm.trial = at.sh->start_cell;
+				fm.fail_cell = -1;
+				scan = at.sh->mode == Scan;
+				before = grid;
+				verdict.assign(at.sh->verdict, at.sh->verdict + n);
+				winm.assign(at.sh->win_mask, at.sh->win_mask + n);
+				if (scan)
+					show_best = false;
+				SDL_SetWindowTitle(win, scan ? "try_each_cell() viewer" : "make_loop() viewer");
 				// a solver started with AOC_VIZ_PAUSE=1 is waiting for us
 				paused = at.sh->ctl.load() & Pause;
 			}
@@ -517,6 +557,8 @@ int main(int argc, char **argv) {
 						case SDLK_LEFTBRACKET: speed = std::min(speed + 1, NumSpeeds - 1); break;
 						case SDLK_RIGHTBRACKET: speed = std::max(speed - 1, 0); break;
 						case SDLK_b:
+							if (scan)
+								break; // no best state in scan mode
 							show_best = !show_best;
 							last_best_seq = ~0ull;
 							have_frame = true;
@@ -566,7 +608,7 @@ int main(int argc, char **argv) {
 
 		// ---- fetch data
 		uint32_t status = sh ? sh->status.load(std::memory_order_acquire) : Running;
-		bool finished = status == Goal || status == Exhausted || status == Aborted;
+		bool finished = status == Goal || status == Exhausted || status == Aborted || status == Done;
 		bool solver_alive = sh && (kill(sh->pid, 0) == 0 || errno == EPERM);
 
 		if (sh) {
@@ -602,6 +644,21 @@ int main(int argc, char **argv) {
 					fm.depth = sh->f_depth;
 					fm.trace = sh->f_trace;
 					fm.todo = sh->f_todo;
+					fm.kind = sh->f_kind;
+					fm.result = sh->f_result;
+					fm.in_mask = sh->f_in_mask;
+					fm.fail_cell = sh->f_fail_cell;
+					fm.orig = sh->f_orig;
+					fm.win = sh->f_win;
+					fm.left = sh->f_left;
+					if (scan) {
+						if (fm.kind == KindTrial)
+							before.assign(sh->f_before, sh->f_before + n);
+						else
+							before = grid; // no per-trial footprint on verdict / final frames
+						verdict.assign(sh->verdict, sh->verdict + n);
+						winm.assign(sh->win_mask, sh->win_mask + n);
+					}
 					have_frame = true;
 					if (publish && !finished) {
 						my_req = ack + 1;
@@ -635,7 +692,7 @@ int main(int argc, char **argv) {
 					hist_max_d = d;
 				}
 			}
-			if (now - last_sample_ms >= 100 && !finished && solver_alive) {
+			if (!scan && now - last_sample_ms >= 100 && !finished && solver_alive) {
 				last_sample_ms = now;
 				samples.push_back({sh->depth.load(std::memory_order_relaxed),
 								   sh->best_depth.load(std::memory_order_relaxed), floor_depth});
@@ -646,10 +703,37 @@ int main(int argc, char **argv) {
 
 		if (sh && have_frame) {
 			an.run(grid.data(), init.data(), sh->width, sh->height, sh->start_cell);
-			draw_grid(tex, grid.data(), an, diag);
-			outline_cell(tex, sh->width, sh->start_cell, C_START);
-			outline_cell(tex, sh->width, fm.trial, C_TRIAL);
-			outline_cell(tex, sh->width, fm.head, C_HEAD);
+			if (scan) {
+				int n = sh->width * sh->height;
+				cell_bg.assign(n, BG{{0, 0, 0}, false});
+				n_trial_changed = n_diff_init = n_narrowed = 0;
+				for (int c = 0; c < n; c++) {
+					if (grid[c] != init[c]) {
+						n_diff_init++;
+						if (!single(grid[c]))
+							n_narrowed++;
+					}
+					bool changed = fm.kind == KindTrial && before[c] != grid[c] && c != fm.trial;
+					n_trial_changed += changed;
+					if (changed && diag)
+						cell_bg[c] = {C_TRIAL_CHANGED, true};
+					else if (verdict[c] == Solved)
+						cell_bg[c] = {grid[c] == winm[c] ? C_V_SOLVED : C_V_MISMATCH, true};
+					else if (verdict[c] == Ambiguous)
+						cell_bg[c] = {C_V_AMBIG, true};
+					else if (verdict[c] == NoWinner)
+						cell_bg[c] = {C_V_NONE, true};
+				}
+				draw_grid(tex, grid.data(), an, diag, cell_bg.data(), init.data());
+				if (diag)
+					outline_cell(tex, sh->width, fm.fail_cell, C_FAIL);
+				outline_cell(tex, sh->width, fm.trial, C_TRIAL);
+			} else {
+				draw_grid(tex, grid.data(), an, diag);
+				outline_cell(tex, sh->width, sh->start_cell, C_START);
+				outline_cell(tex, sh->width, fm.trial, C_TRIAL);
+				outline_cell(tex, sh->width, fm.head, C_HEAD);
+			}
 			SDL_UpdateTexture(tex.tex, nullptr, tex.px.data(), tex.w * 4);
 			have_frame = false;
 		}
@@ -690,6 +774,8 @@ int main(int argc, char **argv) {
 			text.draw(int(20 * scale), int(20 * scale), {200, 200, 200}, "waiting for solver (%s)...", at.path);
 			text.draw(int(20 * scale), int(20 * scale) + text.line_h, {140, 140, 140},
 					  "build with: cmake -B build -DVIZ=ON && cmake --build build && ./build/AOC");
+			text.draw(int(20 * scale), int(20 * scale) + 2 * text.line_h, {140, 140, 140},
+					  "try_each_cell() is fast: AOC_VIZ_PAUSE=1 ./build/AOC, then N / M / Space here");
 		}
 
 		// ---- panel
@@ -704,153 +790,285 @@ int main(int argc, char **argv) {
 		RGB WH{220, 220, 225}, GR{140, 140, 150}, YE{255, 220, 0};
 
 		if (sh) {
-			RGB sc = status == Goal ? RGB{80, 255, 120} : finished ? RGB{255, 80, 80} : paused ? YE : WH;
+			RGB sc = status == Goal ? RGB{80, 255, 120} : status == Done ? RGB{120, 200, 255} : finished ? RGB{255, 80, 80} : paused ? YE : WH;
 			const char *st = status_name(status);
 			if (!solver_alive && !finished)
 				st = "SOLVER NOT RUNNING (exited / killed)";
 			line(sc, "%s   pid %d", st, sh->pid);
 			line(GR, "%dx%d grid, goal %d cells", sh->width, sh->height, sh->goal);
-			py += lh / 2;
-			uint64_t it = sh->iterations.load();
-			line(WH, "iterations   %s  (%s/s)", commas(it).c_str(), commas(uint64_t(rate)).c_str());
-			line(WH, "todo         %s  (max %s)", commas(sh->todo_size.load()).c_str(),
-				 commas(sh->todo_max.load()).c_str());
-			line(WH, "depth        %d", sh->depth.load());
-			line({80, 220, 120}, "best depth   %d  (%.1f%% of goal, iter %s)", sh->best_depth.load(),
-				 100.0 * sh->best_depth.load() / std::max(sh->goal, 1), commas(sh->best_iter.load()).c_str());
-			line({255, 150, 60}, "floor        %d  (shallowest todo entry)", floor_depth);
-			line(WH, "pushes %s  dead-ends %s", commas(sh->pushes.load()).c_str(),
-				 commas(sh->dead_ends.load()).c_str());
-			line(WH, "closed loops short of goal  %s", commas(sh->closed_loops.load()).c_str());
-			line(WH, "pruned (is_dead_end)  %s", commas(sh->pruned.load()).c_str());
-			py += lh / 2;
-			line(publish ? WH : RGB{255, 180, 80}, "publish %s (V)   speed %s ([ ])", publish ? "ON" : "OFF",
-				 SpeedNames[speed]);
-			line(WH, "showing %s (B)   overlays %s (D)", show_best ? "BEST" : "CURRENT", diag ? "on" : "off");
-			py += lh / 2;
+			if (scan) {
+				int W = sh->width;
+				auto xy = [&](int c, char *buf) {
+					if (c < 0)
+						snprintf(buf, 32, "-");
+					else
+						snprintf(buf, 32, "r%d c%d", c / W, c % W);
+					return buf;
+				};
+				char b1[32], b2[32];
+				uint64_t it = sh->iterations.load();
+				uint64_t probed = sh->cells_probed.load(), solved = sh->cells_solved.load(),
+						 ambig = sh->cells_ambiguous.load(), none = sh->cells_nowinner.load();
+				int total = std::max(sh->undecided_start, 1);
+				line(GR, "try_each_cell(): %d undecided cells at start", sh->undecided_start);
+				py += lh / 2;
+				line(WH, "steps        %s  (%s/s)", commas(it).c_str(), commas(uint64_t(rate)).c_str());
+				line(WH, "probing      %s  (cell %d of %d)", xy(sh->probe_cell.load(), b1), sh->probe_index.load(),
+					 sh->undecided_start);
+				line({80, 220, 120}, "solved       %s", commas(solved).c_str());
+				if (auto mm = sh->cells_mismatch.load())
+					line({230, 110, 230}, "  of which %s left holding a non-winning shape",
+						 commas(mm).c_str());
+				line({230, 200, 80}, "ambiguous    %s", commas(ambig).c_str());
+				line({240, 90, 90}, "no winner    %s", commas(none).c_str());
+				line(WH, "trials %s:  ok %s  dead end %s  small loop %s", commas(sh->trials.load()).c_str(),
+					 commas(sh->trial_ok.load()).c_str(), commas(sh->trial_dead.load()).c_str(),
+					 commas(sh->trial_loop.load()).c_str());
+				if (auto o = sh->trial_outside.load())
+					line({255, 180, 80}, "  %s shapes tried that weren't in the cell's mask", commas(o).c_str());
+				py += lh / 2;
 
-			int W = sh->width;
-			auto xy = [&](int c, char *buf) {
-				if (c < 0)
-					snprintf(buf, 32, "-");
-				else
-					snprintf(buf, 32, "r%d c%d", c / W, c % W);
-				return buf;
-			};
-			char b1[32], b2[32];
-			line(GR, "--- %s state (iter %s) ---", show_best ? "best" : "frame", commas(fm.iter).c_str());
-			line(YE, "head   %-12s from %s", xy(fm.head, b1), xy(fm.head_from, b2));
-			if (!show_best)
-				line({255, 140, 0}, "trial  %-12s from %s  tried '%c'", xy(fm.trial, b1), xy(fm.trial_from, b2),
-					 to_char(uint8_t(fm.trace)));
-			line(WH, "solver depth %d   todo %s", fm.depth, commas(fm.todo).c_str());
-			line(an.chain_len + 1 < fm.depth ? RGB{255, 80, 80} : RGB{80, 220, 120},
-				 "chain from start: %d cells%s", an.chain_len, an.chain_closed ? " (CLOSED LOOP)" : "");
-			line(GR, "chain ends: %s / %s", xy(an.chain_end[0], b1), xy(an.chain_end[1], b2));
-			line(WH, "undetermined %d", an.n_open);
-			line(an.n_doomed ? RGB{255, 90, 90} : GR, "doomed cells %d   impossible %d", an.n_doomed,
-				 an.n_impossible);
-			line(an.n_broken ? C_BROKEN : GR, "broken pipe ends %d", an.n_broken);
-			line(an.n_orphan ? C_ORPHAN : GR, "placed pipes not on chain %d", an.n_orphan);
-			py += lh / 2;
+				// progress bar: probed cells by verdict, then unprobed
+				{
+					int bx = px, bw = panel_w - int(28 * scale), bh = int(12 * scale);
+					SDL_SetRenderDrawColor(ren, 10, 11, 15, 255);
+					SDL_Rect r0{bx, py, bw, bh};
+					SDL_RenderFillRect(ren, &r0);
+					int x = bx;
+					auto seg = [&](uint64_t v, RGB c) {
+						int w_ = int(int64_t(v) * bw / total);
+						SDL_SetRenderDrawColor(ren, c.r, c.g, c.b, 255);
+						SDL_Rect r{x, py, w_, bh};
+						SDL_RenderFillRect(ren, &r);
+						x += w_;
+					};
+					seg(solved, {80, 220, 120});
+					seg(ambig, {230, 200, 80});
+					seg(none, {240, 90, 90});
+					py += bh + lh / 4;
+					line(GR, "probed %s of %d undecided cells", commas(probed).c_str(), sh->undecided_start);
+				}
+				py += lh / 2;
 
-			// hover
-			if (mouse_x >= 0 && mouse_x < area_w && zoom > 0) {
-				int cx = int(std::floor((mouse_x - ox) / zoom / CS)), cy = int(std::floor((mouse_y - oy) / zoom / CS));
-				if (cx >= 0 && cy >= 0 && cx < sh->width && cy < sh->height) {
-					int c = cy * W + cx;
-					static const char *cn[] = {"obstacle", "open", "DOOMED", "IMPOSSIBLE", "chain", "fixed (part 1)",
-											   "placed, off chain"};
-					line(WH, "cursor r%d c%d  cell %d  [%s]", cy, cx, c, cn[an.cls[c]]);
-					line(WH, "  now: %s   init: %s", poss_str(grid[c]).c_str(), poss_str(init[c]).c_str());
+				line(publish ? WH : RGB{255, 180, 80}, "publish %s (V)   speed %s ([ ])", publish ? "ON" : "OFF",
+					 SpeedNames[speed]);
+				line(WH, "overlays %s (D)", diag ? "on" : "off");
+				py += lh / 2;
+
+				line(GR, "--- frame (step %s) ---", commas(fm.iter).c_str());
+				if (fm.kind == KindTrial) {
+					static const char *rn[] = {"?", "OK", "DEAD END", "SMALL LOOP"};
+					RGB rc = fm.result == TrialOk ? RGB{80, 220, 120} : RGB{240, 90, 90};
+					line(C_TRIAL, "trial  %s  mask %s  try '%c'%s", xy(fm.trial, b1), poss_str(uint8_t(fm.orig)).c_str(),
+						 to_char(uint8_t(fm.trace)), fm.in_mask ? "" : "  (NOT in mask)");
+					line(rc, "  -> %s", rn[std::clamp(fm.result, 0, 3)]);
+					if (fm.result == TrialDeadEnd)
+						line(C_FAIL, "  first cell with no options: %s", fm.fail_cell >= 0 ? xy(fm.fail_cell, b2) : "(not sampled)");
+					line({90, 190, 240}, "  solve() changed %d other cells", n_trial_changed);
+					line(WH, "  winners so far: %s", fm.win ? poss_str(uint8_t(fm.win)).c_str() : "none");
+				} else if (fm.kind == KindVerdict) {
+					int nw = std::popcount(fm.win);
+					RGB vc = nw == 1 ? RGB{80, 220, 120} : nw > 1 ? RGB{230, 200, 80} : RGB{240, 90, 90};
+					line(C_TRIAL, "verdict %s  mask %s", xy(fm.trial, b1), poss_str(uint8_t(fm.orig)).c_str());
+					line(vc, "  winners %s -> %s", fm.win ? poss_str(uint8_t(fm.win)).c_str() : "none",
+						 nw == 1 ? "SOLVED" : nw > 1 ? "AMBIGUOUS" : "NO WINNER");
+					bool mism = nw == 1 && fm.left != fm.win;
+					line(mism ? RGB{230, 110, 230} : WH, "  left in cell: %s%s", poss_str(uint8_t(fm.left)).c_str(),
+						 mism ? "  (not the winner!)" : "");
+				} else {
+					line(GR, finished ? "final grid" : "waiting for first step");
+					py += 2 * lh;
+				}
+				line(WH, "differs from start: %d cells (%d narrowed, %d set)", n_diff_init, n_narrowed,
+					 n_diff_init - n_narrowed);
+				line(WH, "undetermined %d", an.n_open);
+				line(an.n_doomed ? RGB{255, 90, 90} : GR, "doomed cells %d   impossible %d", an.n_doomed, an.n_impossible);
+				line(an.n_broken ? C_BROKEN : GR, "broken pipe ends %d", an.n_broken);
+				py += lh / 2;
+
+				// hover
+				if (mouse_x >= 0 && mouse_x < area_w && zoom > 0) {
+					int cx = int(std::floor((mouse_x - ox) / zoom / CS)), cy = int(std::floor((mouse_y - oy) / zoom / CS));
+					if (cx >= 0 && cy >= 0 && cx < sh->width && cy < sh->height) {
+						int c = cy * W + cx;
+						static const char *vn[] = {"not probed", "probing", "solved", "ambiguous", "no winner"};
+						line(WH, "cursor r%d c%d  cell %d  [%s]", cy, cx, c, init[c] == 0 ? "obstacle" : vn[std::min<int>(verdict[c], 4)]);
+						line(WH, "  now: %s   start: %s", poss_str(grid[c]).c_str(), poss_str(init[c]).c_str());
+						if (verdict[c] >= Solved)
+							line(WH, "  winners: %s", winm[c] ? poss_str(winm[c]).c_str() : "none");
+						else
+							py += lh;
+					} else
+						py += 3 * lh;
+				} else
+					py += 3 * lh;
+				py += lh / 2;
+
+				line(GR, "Space pause  N/Right step  M step 100");
+				line(GR, "V publish  [ ] speed  D overlays");
+				line(GR, "F follow  0 fit  wheel zoom  drag pan");
+				py += lh / 2;
+				line(GR, "legend:");
+				line({80, 200, 110}, "  green bg    solved (one shape won)");
+				line({230, 110, 230}, "  purple bg   solved, but cell holds another shape");
+				line({230, 200, 80}, "  amber bg    ambiguous (several won)");
+				line({240, 90, 90}, "  red bg      no shape won");
+				line({90, 190, 240}, "  cyan bg     changed by this trial's solve()");
+				line(C_FAIL, "  red box     first cell left with no options");
+				line(C_TRIAL, "  orange box  cell being probed");
+				line(C_FIXED, "  grey        pipe as it was at the start");
+				line(C_ORPHAN, "  blue        set/narrowed since the start");
+				line(C_BROKEN, "  magenta     pipe end that can't connect");
+			} else {
+				py += lh / 2;
+				uint64_t it = sh->iterations.load();
+				line(WH, "iterations   %s  (%s/s)", commas(it).c_str(), commas(uint64_t(rate)).c_str());
+				line(WH, "todo         %s  (max %s)", commas(sh->todo_size.load()).c_str(),
+					 commas(sh->todo_max.load()).c_str());
+				line(WH, "depth        %d", sh->depth.load());
+				line({80, 220, 120}, "best depth   %d  (%.1f%% of goal, iter %s)", sh->best_depth.load(),
+					 100.0 * sh->best_depth.load() / std::max(sh->goal, 1), commas(sh->best_iter.load()).c_str());
+				line({255, 150, 60}, "floor        %d  (shallowest todo entry)", floor_depth);
+				line(WH, "pushes %s  dead-ends %s", commas(sh->pushes.load()).c_str(),
+					 commas(sh->dead_ends.load()).c_str());
+				line(WH, "closed loops short of goal  %s", commas(sh->closed_loops.load()).c_str());
+				line(WH, "pruned (is_dead_end)  %s", commas(sh->pruned.load()).c_str());
+				py += lh / 2;
+				line(publish ? WH : RGB{255, 180, 80}, "publish %s (V)   speed %s ([ ])", publish ? "ON" : "OFF",
+					 SpeedNames[speed]);
+				line(WH, "showing %s (B)   overlays %s (D)", show_best ? "BEST" : "CURRENT", diag ? "on" : "off");
+				py += lh / 2;
+
+				int W = sh->width;
+				auto xy = [&](int c, char *buf) {
+					if (c < 0)
+						snprintf(buf, 32, "-");
+					else
+						snprintf(buf, 32, "r%d c%d", c / W, c % W);
+					return buf;
+				};
+				char b1[32], b2[32];
+				line(GR, "--- %s state (iter %s) ---", show_best ? "best" : "frame", commas(fm.iter).c_str());
+				line(YE, "head   %-12s from %s", xy(fm.head, b1), xy(fm.head_from, b2));
+				if (!show_best)
+					line({255, 140, 0}, "trial  %-12s from %s  tried '%c'", xy(fm.trial, b1), xy(fm.trial_from, b2),
+						 to_char(uint8_t(fm.trace)));
+				line(WH, "solver depth %d   todo %s", fm.depth, commas(fm.todo).c_str());
+				line(an.chain_len + 1 < fm.depth ? RGB{255, 80, 80} : RGB{80, 220, 120},
+					 "chain from start: %d cells%s", an.chain_len, an.chain_closed ? " (CLOSED LOOP)" : "");
+				line(GR, "chain ends: %s / %s", xy(an.chain_end[0], b1), xy(an.chain_end[1], b2));
+				line(WH, "undetermined %d", an.n_open);
+				line(an.n_doomed ? RGB{255, 90, 90} : GR, "doomed cells %d   impossible %d", an.n_doomed,
+					 an.n_impossible);
+				line(an.n_broken ? C_BROKEN : GR, "broken pipe ends %d", an.n_broken);
+				line(an.n_orphan ? C_ORPHAN : GR, "placed pipes not on chain %d", an.n_orphan);
+				py += lh / 2;
+
+				// hover
+				if (mouse_x >= 0 && mouse_x < area_w && zoom > 0) {
+					int cx = int(std::floor((mouse_x - ox) / zoom / CS)), cy = int(std::floor((mouse_y - oy) / zoom / CS));
+					if (cx >= 0 && cy >= 0 && cx < sh->width && cy < sh->height) {
+						int c = cy * W + cx;
+						static const char *cn[] = {"obstacle", "open", "DOOMED", "IMPOSSIBLE", "chain", "fixed (part 1)",
+												   "placed, off chain"};
+						line(WH, "cursor r%d c%d  cell %d  [%s]", cy, cx, c, cn[an.cls[c]]);
+						line(WH, "  now: %s   init: %s", poss_str(grid[c]).c_str(), poss_str(init[c]).c_str());
+					} else
+						py += 2 * lh;
 				} else
 					py += 2 * lh;
-			} else
-				py += 2 * lh;
-			py += lh / 2;
+				py += lh / 2;
 
-			// ---- depth chart
-			int ns_ = int(samples.size()), ymax_ = 1;
-			for (auto &s : samples)
-				ymax_ = std::max(ymax_, s.best);
-			line(GR, "depth over time (last %ds), y max %d", ns_ / 10, int(ymax_ * 1.05) + 1);
-			int cx0 = px, cw = panel_w - int(28 * scale), ch = int(150 * scale), cy0 = py;
-			SDL_SetRenderDrawColor(ren, 10, 11, 15, 255);
-			SDL_Rect cr{cx0, cy0, cw, ch};
-			SDL_RenderFillRect(ren, &cr);
-			int ymax = 1;
-			for (auto &s : samples)
-				ymax = std::max(ymax, s.best);
-			ymax = int(ymax * 1.05) + 1;
-			auto Y = [&](int v) { return cy0 + ch - 1 - int(int64_t(v) * (ch - 1) / ymax); };
-			int ns = int(samples.size());
-			if (ns > 1) {
-				for (int col = 0; col < cw; col++) {
-					int i0 = int(int64_t(col) * ns / cw), i1 = std::max(i0 + 1, int(int64_t(col + 1) * ns / cw));
-					if (ns < cw) { // fewer samples than pixels: one sample per pixel from the left
-						i0 = col;
-						i1 = col + 1;
-						if (i0 >= ns)
-							break;
-					}
-					int dmin = INT32_MAX, dmax = -1, fl = INT32_MAX, be = 0;
-					for (int i = i0; i < i1 && i < ns; i++) {
-						dmin = std::min(dmin, samples[i].depth);
-						dmax = std::max(dmax, samples[i].depth);
-						if (samples[i].floor >= 0)
-							fl = std::min(fl, samples[i].floor);
-						be = std::max(be, samples[i].best);
-					}
-					SDL_SetRenderDrawColor(ren, 200, 200, 210, 255);
-					SDL_RenderDrawLine(ren, cx0 + col, Y(dmin), cx0 + col, Y(dmax));
-					SDL_SetRenderDrawColor(ren, 80, 220, 120, 255);
-					SDL_RenderDrawPoint(ren, cx0 + col, Y(be));
-					if (fl != INT32_MAX) {
-						SDL_SetRenderDrawColor(ren, 255, 150, 60, 255);
-						SDL_RenderDrawPoint(ren, cx0 + col, Y(fl));
+				// ---- depth chart
+				int ns_ = int(samples.size()), ymax_ = 1;
+				for (auto &s : samples)
+					ymax_ = std::max(ymax_, s.best);
+				line(GR, "depth over time (last %ds), y max %d", ns_ / 10, int(ymax_ * 1.05) + 1);
+				int cx0 = px, cw = panel_w - int(28 * scale), ch = int(150 * scale), cy0 = py;
+				SDL_SetRenderDrawColor(ren, 10, 11, 15, 255);
+				SDL_Rect cr{cx0, cy0, cw, ch};
+				SDL_RenderFillRect(ren, &cr);
+				int ymax = 1;
+				for (auto &s : samples)
+					ymax = std::max(ymax, s.best);
+				ymax = int(ymax * 1.05) + 1;
+				auto Y = [&](int v) { return cy0 + ch - 1 - int(int64_t(v) * (ch - 1) / ymax); };
+				int ns = int(samples.size());
+				if (ns > 1) {
+					for (int col = 0; col < cw; col++) {
+						int i0 = int(int64_t(col) * ns / cw), i1 = std::max(i0 + 1, int(int64_t(col + 1) * ns / cw));
+						if (ns < cw) { // fewer samples than pixels: one sample per pixel from the left
+							i0 = col;
+							i1 = col + 1;
+							if (i0 >= ns)
+								break;
+						}
+						int dmin = INT32_MAX, dmax = -1, fl = INT32_MAX, be = 0;
+						for (int i = i0; i < i1 && i < ns; i++) {
+							dmin = std::min(dmin, samples[i].depth);
+							dmax = std::max(dmax, samples[i].depth);
+							if (samples[i].floor >= 0)
+								fl = std::min(fl, samples[i].floor);
+							be = std::max(be, samples[i].best);
+						}
+						SDL_SetRenderDrawColor(ren, 200, 200, 210, 255);
+						SDL_RenderDrawLine(ren, cx0 + col, Y(dmin), cx0 + col, Y(dmax));
+						SDL_SetRenderDrawColor(ren, 80, 220, 120, 255);
+						SDL_RenderDrawPoint(ren, cx0 + col, Y(be));
+						if (fl != INT32_MAX) {
+							SDL_SetRenderDrawColor(ren, 255, 150, 60, 255);
+							SDL_RenderDrawPoint(ren, cx0 + col, Y(fl));
+						}
 					}
 				}
-			}
-			py = cy0 + ch + lh / 2;
-			text.draw(px, py, GR, "white depth   green best   orange floor");
-			py += lh + lh / 2;
+				py = cy0 + ch + lh / 2;
+				text.draw(px, py, GR, "white depth   green best   orange floor");
+				py += lh + lh / 2;
 
-			// ---- todo histogram by depth
-			line(GR, "todo entries by depth (0..%d)", hist_max_d);
-			int hh = int(110 * scale), hy0 = py;
-			SDL_SetRenderDrawColor(ren, 10, 11, 15, 255);
-			SDL_Rect hr{cx0, hy0, cw, hh};
-			SDL_RenderFillRect(ren, &hr);
-			if (!hist.empty()) {
-				int dmax = std::max(hist_max_d, 1);
-				std::vector<uint32_t> cols(size_t(cw), 0);
-				uint32_t cmax = 1;
-				for (int d = 0; d <= dmax && d < int(hist.size()); d++) {
-					auto &cc = cols[size_t(int64_t(d) * (cw - 1) / dmax)];
-					cc += hist[d];
-					cmax = std::max(cmax, cc);
+				// ---- todo histogram by depth
+				line(GR, "todo entries by depth (0..%d)", hist_max_d);
+				int hh = int(110 * scale), hy0 = py;
+				SDL_SetRenderDrawColor(ren, 10, 11, 15, 255);
+				SDL_Rect hr{cx0, hy0, cw, hh};
+				SDL_RenderFillRect(ren, &hr);
+				if (!hist.empty()) {
+					int dmax = std::max(hist_max_d, 1);
+					std::vector<uint32_t> cols(size_t(cw), 0);
+					uint32_t cmax = 1;
+					for (int d = 0; d <= dmax && d < int(hist.size()); d++) {
+						auto &cc = cols[size_t(int64_t(d) * (cw - 1) / dmax)];
+						cc += hist[d];
+						cmax = std::max(cmax, cc);
+					}
+					SDL_SetRenderDrawColor(ren, 90, 140, 255, 255);
+					for (int col = 0; col < cw; col++)
+						if (cols[col])
+							SDL_RenderDrawLine(ren, cx0 + col, hy0 + hh - 1,
+											   cx0 + col, hy0 + hh - 1 - int(int64_t(cols[col]) * (hh - lh - 2) / cmax));
 				}
-				SDL_SetRenderDrawColor(ren, 90, 140, 255, 255);
-				for (int col = 0; col < cw; col++)
-					if (cols[col])
-						SDL_RenderDrawLine(ren, cx0 + col, hy0 + hh - 1,
-										   cx0 + col, hy0 + hh - 1 - int(int64_t(cols[col]) * (hh - lh - 2) / cmax));
-			}
-			py = hy0 + hh + lh / 2;
+				py = hy0 + hh + lh / 2;
 
-			line(GR, "Space pause  N/Right step  M step 100");
-			line(GR, "V publish  [ ] speed  B best  D overlays");
-			line(GR, "F follow head  0 fit  wheel zoom  drag pan");
-			py += lh / 2;
-			line(GR, "legend:");
-			line(C_CHAIN, "  green  chain connected to start");
-			line(C_FIXED, "  grey   fixed pipe from part 1");
-			line(C_ORPHAN, "  blue   placed by search, not on chain");
-			line(C_BROKEN, "  magenta  pipe end that can't connect");
-			line({230, 70, 70}, "  red    doomed / impossible open cell");
-			line(YE, "  yellow box head   orange box trial");
+				line(GR, "Space pause  N/Right step  M step 100");
+				line(GR, "V publish  [ ] speed  B best  D overlays");
+				line(GR, "F follow head  0 fit  wheel zoom  drag pan");
+				py += lh / 2;
+				line(GR, "legend:");
+				line(C_CHAIN, "  green  chain connected to start");
+				line(C_FIXED, "  grey   fixed pipe from part 1");
+				line(C_ORPHAN, "  blue   placed by search, not on chain");
+				line(C_BROKEN, "  magenta  pipe end that can't connect");
+				line({230, 70, 70}, "  red    doomed / impossible open cell");
+				line(YE, "  yellow box head   orange box trial");
+			}
 		}
 
+		if (shot_path && at.sh && tex.tex && --shot_countdown <= 0) {
+			SDL_Surface *surf = SDL_CreateRGBSurfaceWithFormat(0, ow, oh, 32, SDL_PIXELFORMAT_ARGB8888);
+			if (surf && SDL_RenderReadPixels(ren, nullptr, SDL_PIXELFORMAT_ARGB8888, surf->pixels, surf->pitch) == 0)
+				SDL_SaveBMP(surf, shot_path);
+			SDL_FreeSurface(surf);
+			running = false;
+		}
 		SDL_RenderPresent(ren);
 		if (!(SDL_GetWindowFlags(win) & SDL_WINDOW_SHOWN))
 			SDL_Delay(30);

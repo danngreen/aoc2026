@@ -1,5 +1,5 @@
 #pragma once
-// Solver-side instrumentation. Only included when main_p2.cc is built with -DVIZ.
+// Solver-side instrumentation, included by main_p2.cc (make_loop) and main_p2_2.cc (try_each_cell).
 //
 // Cost when no viewer is attached (or the viewer has publishing off): a handful
 // of relaxed atomic loads/stores per iteration. When the viewer is publishing,
@@ -7,6 +7,7 @@
 // iteration, so it stays close to full speed.
 
 #include "viz_shm.hh"
+#include <bit>
 #include <chrono>
 #include <cstdio>
 #include <cstring>
@@ -23,7 +24,8 @@ inline int g_cells = 0;
 inline uint64_t g_iter = 0;
 inline int32_t g_best = -1;
 
-inline void init(const uint8_t *poss, int width, int height, int goal, int start_cell, int start_from) {
+inline void init(const uint8_t *poss, int width, int height, int goal, int start_cell, int start_from,
+				 Mode mode = MakeLoop) {
 	const char *path = getenv("AOC_VIZ_SHM");
 	if (!path)
 		path = DefaultPath;
@@ -56,6 +58,12 @@ inline void init(const uint8_t *poss, int width, int height, int goal, int start
 	memcpy(g->best, poss, g_cells);
 	g->f_head = g->f_trial = g->b_head = g->b_trial = start_cell;
 	g->f_head_from = g->f_trial_from = start_from;
+	g->mode = mode;
+	g->f_fail_cell = -1;
+	g->probe_cell.store(-1, std::memory_order_relaxed);
+	for (int c = 0; c < g_cells; c++)
+		if (poss[c] && !std::has_single_bit(poss[c]))
+			g->undecided_start++;
 	// AOC_VIZ_PAUSE=1: wait at the first iteration until the viewer resumes or steps
 	if (getenv("AOC_VIZ_PAUSE"))
 		g->ctl.store(Pause, std::memory_order_relaxed);
@@ -98,6 +106,13 @@ struct Frame {
 	int depth;
 	uint8_t trace;
 	long todo;
+	// scan mode extras (make_loop leaves these at their defaults)
+	const uint8_t *before = nullptr; // grid before this trial's solve(), copied to f_before if set
+	int32_t kind = KindIter;
+	int32_t result = TrialNone;
+	int32_t in_mask = 0;
+	int32_t fail_cell = -1;
+	uint8_t orig = 0, win = 0, left = 0;
 };
 
 inline void write_frame(const Frame &f) {
@@ -110,6 +125,15 @@ inline void write_frame(const Frame &f) {
 	g->f_depth = f.depth;
 	g->f_trace = f.trace;
 	g->f_todo = f.todo;
+	g->f_kind = f.kind;
+	g->f_result = f.result;
+	g->f_in_mask = f.in_mask;
+	g->f_fail_cell = f.fail_cell;
+	g->f_orig = f.orig;
+	g->f_win = f.win;
+	g->f_left = f.left;
+	if (f.before)
+		memcpy(g->f_before, f.before, g_cells);
 }
 
 inline void service_frame_request(const Frame &f) {
@@ -204,6 +228,87 @@ inline void on_finish(Status st, const uint8_t *grid, int depth) {
 	write_frame(f);
 	g->frame_ack.store(g->frame_req.load(std::memory_order_acquire), std::memory_order_release);
 	g->status.store(st, std::memory_order_release);
+}
+
+// ======================= scan mode: try_each_cell() in main_p2_2.cc =======================
+// One steppable frame per shape trial (after solve()/has_small_loops()) and one per cell verdict.
+
+inline uint8_t g_before[MaxCells];
+inline uint8_t g_probe_orig = 0;
+
+inline void init_scan(const uint8_t *poss, int width, int height, int goal) {
+	init(poss, width, height, goal, -1, -1, Scan);
+}
+
+// True when the next frame may be shown (paused, slowed, or the viewer is waiting for one).
+// Use it to skip viz-only work that would otherwise run on every trial.
+inline bool frame_wanted() {
+	if (!g)
+		return false;
+	return (g->ctl.load(std::memory_order_relaxed) & (Pause | Slow)) ||
+		   g->frame_req.load(std::memory_order_relaxed) != g->frame_ack.load(std::memory_order_relaxed);
+}
+
+inline void tick(const Frame &f) {
+	++g_iter;
+	g->iterations.store(g_iter, std::memory_order_relaxed);
+	if (auto ctl = g->ctl.load(std::memory_order_relaxed)) [[unlikely]]
+		slow_path(f, ctl);
+}
+
+// Starting the trials of one undecided cell. index = 1-based count of undecided cells probed.
+inline void on_probe(int cell, uint8_t orig, int index) {
+	if (!g)
+		return;
+	g_probe_orig = orig;
+	g->verdict[cell] = Probing;
+	bump(g->cells_probed);
+	g->probe_cell.store(cell, std::memory_order_relaxed);
+	g->probe_index.store(index, std::memory_order_relaxed);
+}
+
+// Call right before solve() with the grid it will change.
+inline void before_trial(const uint8_t *grid) {
+	if (g)
+		memcpy(g_before, grid, g_cells);
+}
+
+// One shape tried in one cell. grid = state after solve()/has_small_loops().
+inline void on_trial(const uint8_t *grid, int cell, uint8_t shape, TrialResult result, int fail_cell, uint8_t win_so_far) {
+	if (!g)
+		return;
+	bump(g->trials);
+	bump(result == TrialOk ? g->trial_ok : result == TrialDeadEnd ? g->trial_dead : g->trial_loop);
+	if (!(g_probe_orig & shape))
+		bump(g->trial_outside);
+	Frame f{grid, cell, -1, cell, -1, 0, shape, 0};
+	f.before = g_before;
+	f.kind = KindTrial;
+	f.result = result;
+	f.in_mask = (g_probe_orig & shape) != 0;
+	f.fail_cell = fail_cell;
+	f.orig = g_probe_orig;
+	f.win = win_so_far;
+	tick(f);
+}
+
+// All shapes of one cell tried. left = what the solver leaves in the cell.
+inline void on_verdict(const uint8_t *grid, int cell, uint8_t win, uint8_t left) {
+	if (!g)
+		return;
+	int n = std::popcount(win);
+	Verdict v = n == 1 ? Solved : n > 1 ? Ambiguous : NoWinner;
+	g->verdict[cell] = v;
+	g->win_mask[cell] = win;
+	bump(v == Solved ? g->cells_solved : v == Ambiguous ? g->cells_ambiguous : g->cells_nowinner);
+	if (v == Solved && left != win)
+		bump(g->cells_mismatch);
+	Frame f{grid, cell, -1, cell, -1, 0, 0, 0};
+	f.kind = KindVerdict;
+	f.orig = g_probe_orig;
+	f.win = win;
+	f.left = left;
+	tick(f);
 }
 
 } // namespace viz
