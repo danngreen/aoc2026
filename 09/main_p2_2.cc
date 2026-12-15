@@ -15,25 +15,6 @@
 // 	"......",
 // 	"...#..",
 // };
-// constexpr std::array<std::string_view, 3> map = {
-// 	"F-7",
-// 	"|#|",
-// 	"L-J",
-// };
-// constexpr std::array<std::string_view, 6> map = {
-// 	"......",
-// 	"......",
-// 	"...|..",
-// 	"..-...",
-// 	"......",
-// 	"......",
-// };
-// constexpr std::array<std::string_view, 4> map = {
-// 	"....",
-// 	"....",
-// 	"....",
-// 	"....",
-// };
 
 constexpr int Height = map.size();
 constexpr int Width = map[0].size();
@@ -189,6 +170,8 @@ static_assert(cell_num(XY(456)) == 456);
 constexpr uint8_t find_possibilities(Poss const &poss, int cell) {
 	auto [x, y] = XY(cell);
 	uint8_t possible = poss[y][x];
+	// if (std::popcount(possible) == 1)
+	// 	return possible;
 
 	// Fill in certain trace shapes if two neighbors force us to be a certain shape
 	// - horiz
@@ -281,9 +264,6 @@ constexpr Result solve(Poss &poss) {
 
 				if (possible == 0) {
 					printf("Found impossible cell row %d col %d. Solve failed\n", y, x);
-					if (num_unknown == 0)
-						return Done;
-
 					return DeadEnd;
 				}
 
@@ -293,8 +273,10 @@ constexpr Result solve(Poss &poss) {
 				}
 			}
 		}
+
 		if (num_unknown == 0)
 			return Done;
+
 		if (!progress)
 			return Partial;
 	}
@@ -350,7 +332,6 @@ constexpr std::pair<bool, int> is_loop(int start_cell, Poss const &poss, auto &v
 constexpr bool has_small_loops(Poss const &poss) {
 	// follow each cell, marking as visited, and reporting failure if it loops
 	std::array<std::array<bool, Width>, Height> visited{};
-	int num_visited = 0;
 
 	for (auto &row : visited) {
 		for (auto &v : row) {
@@ -363,23 +344,16 @@ constexpr bool has_small_loops(Poss const &poss) {
 			if (visited[y][x])
 				continue;
 			visited[y][x] = true;
-			num_visited++;
 
 			if (to_char(poss[y][x]) == '.' || to_char(poss[y][x]) == '#')
 				continue;
 
 			auto start_cell = cell_num({x, y});
-			// We're on a trace. Follow it. last=cell is fine, doesn't matter which way we move
-			auto cell = cell_num({x, y});
-			auto last_cell = cell_num({x, y});
-
-			// auto num_unsolved = num_unknown(poss);
-			// if (num_unsolved == 0)
-			// 	return false;
 
 			if (auto [loop, length] = is_loop(start_cell, poss, visited); loop) {
-				if (length >= Width * Height - 1) {
-					printf("Solved: %d. Score %ld\n", length, score_map(poss));
+				if (length == Goal) {
+					printf("Solved by loop length: %d. Score %ld\n", length, score_map(poss));
+					return false;
 				}
 				return true;
 			}
@@ -403,61 +377,62 @@ void try_each_cell(Poss &poss) {
 	};
 
 	bool solved = false;
-	for (auto y = 0; y < Height && !solved; y++) {
-		for (auto x = 0; x < Width && !solved; x++) {
-			const auto p = poss[y][x];
-			if (to_char(p) == '.') {
-				uint8_t win = 0;
-				auto win_poss = poss;
-				viz::on_probe(cell_num({x, y}), p, ++viz_probe_index);
-				for (auto bit = 0; bit < 6 && !solved; bit++) {
-					if (p & (1 << bit)) {
-						auto try_poss = poss;
-						try_poss[y][x] = 1 << bit;
-						printf("%d,%d (0x%x): try %c\n", x, y, p, to_char(1 << bit));
-						viz::before_trial(&try_poss[0][0]);
-						auto res = solve(try_poss);
-						solved = res == Done;
-						const bool dead_end = res == DeadEnd;
-						const bool small_loop = !solved && !dead_end && has_small_loops(try_poss);
-						if (solved) {
-							win_poss = try_poss;
-							printf("Solved! Cost = %ld\n", score_map(try_poss));
-							viz::on_solved(&try_poss[0][0], uint8_t(1 << bit), score_map(try_poss));
-						} else if (dead_end || small_loop) {
-							// didn't work
-							// p &= ~(1 << bit);
-						} else {
-							if (win) {
-								printf("%d,%d has multiple possibles\n", y, x);
-								win |= (1 << bit);
-								// revert
-								win_poss = poss;
+	while (!solved) {
+
+		printf("\n\nStarting a pass...\n\n");
+		for (auto y = 0; y < Height && !solved; y++) {
+			for (auto x = 0; x < Width && !solved; x++) {
+				const auto p = poss[y][x];
+				if (to_char(p) == '.') {
+					uint8_t win = 0;
+					auto win_poss = poss;
+					viz::on_probe(cell_num({x, y}), p, ++viz_probe_index);
+					for (auto bit = 0; bit < 6 && !solved; bit++) {
+						if (p & (1 << bit)) {
+							auto try_poss = poss;
+							try_poss[y][x] = 1 << bit;
+							printf("%d,%d (0x%x): try %c\n", x, y, p, to_char(1 << bit));
+							viz::before_trial(&try_poss[0][0]);
+							auto res = solve(try_poss);
+							const bool dead_end = res == DeadEnd;
+							const bool small_loop = !dead_end && has_small_loops(try_poss);
+							solved = !small_loop && res == Done;
+							if (dead_end || small_loop) {
+								// didn't work
+								// p &= ~(1 << bit);
+							} else if (solved) {
+								poss = try_poss;
+								printf("Solved! Cost = %ld\n", score_map(poss));
+								viz::on_solved(&poss[0][0], uint8_t(1 << bit), score_map(poss));
+								printf("Keep running?\n");
 							} else {
-								win_poss = try_poss;
-								win |= (1 << bit);
-								printf("%d,%d could be %c\n", y, x, to_char(win));
+								if (win) {
+									printf("%d,%d has multiple possibles\n", y, x);
+									win |= (1 << bit);
+									// revert
+									win_poss = poss;
+								} else {
+									win_poss = try_poss;
+									win |= (1 << bit);
+									printf("%d,%d could be %c\n", y, x, to_char(win));
+								}
 							}
+							viz::on_trial(&try_poss[0][0],
+										  cell_num({x, y}),
+										  uint8_t(1 << bit),
+										  solved	 ? viz::TrialSolved :
+										  dead_end	 ? viz::TrialDeadEnd :
+										  small_loop ? viz::TrialSmallLoop :
+													   viz::TrialOk,
+										  dead_end && viz::frame_wanted() ? viz_fail_cell() : -1,
+										  win);
 						}
-						viz::on_trial(&try_poss[0][0],
-									  cell_num({x, y}),
-									  uint8_t(1 << bit),
-									  solved	 ? viz::TrialSolved :
-									  dead_end	 ? viz::TrialDeadEnd :
-									  small_loop ? viz::TrialSmallLoop :
-												   viz::TrialOk,
-									  dead_end && viz::frame_wanted() ? viz_fail_cell() : -1,
-									  win);
 					}
-				}
-				if (!solved) {
 					if (win) {
 						poss = win_poss;
-					} else {
-						printf("Can't figure out %d,%d,\n", y, x);
 					}
+					viz::on_verdict(&poss[0][0], cell_num({x, y}), win, poss[y][x]);
 				}
-				viz::on_verdict(&poss[0][0], cell_num({x, y}), win, poss[y][x]);
 			}
 		}
 	}
@@ -474,9 +449,9 @@ int main() {
 	dump(poss);
 	printf("Part 1 Score: %ld (%s)\n", score, done ? "done" : "not done");
 
+	printf("Map is %d x %d, with %d obstacles. Goal is a loop of %d\n", Width, Height, NumObstacles, Goal);
+
 	// Part 2
-	try_each_cell(poss);
-	try_each_cell(poss);
 	try_each_cell(poss);
 
 	printf("Part 2 Score: %ld\n", score_map(poss));
