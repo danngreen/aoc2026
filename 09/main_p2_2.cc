@@ -264,11 +264,16 @@ constexpr Result solve(Poss &poss) {
 	int i = 0;
 	while (true) {
 		bool progress = false;
+		int num_unknown = 0;
 
 		for (auto y = 0; y < Height; y++) {
 			for (auto x = 0; x < Width; x++) {
 				auto &row = map[y];
 				auto &c = row[x];
+
+				if (to_char(poss[y][x]) == '.')
+					num_unknown++;
+
 				if (c == '#')
 					continue;
 
@@ -276,6 +281,9 @@ constexpr Result solve(Poss &poss) {
 
 				if (possible == 0) {
 					printf("Found impossible cell row %d col %d. Solve failed\n", y, x);
+					if (num_unknown == 0)
+						return Done;
+
 					return DeadEnd;
 				}
 
@@ -285,6 +293,8 @@ constexpr Result solve(Poss &poss) {
 				}
 			}
 		}
+		if (num_unknown == 0)
+			return Done;
 		if (!progress)
 			return Partial;
 	}
@@ -405,9 +415,14 @@ void try_each_cell(Poss &poss) {
 						try_poss[y][x] = 1 << bit;
 						printf("%d,%d (0x%x): try %c\n", x, y, p, to_char(1 << bit));
 						viz::before_trial(&try_poss[0][0]);
-						const bool dead_end = solve(try_poss) == DeadEnd;
-						const bool small_loop = !dead_end && has_small_loops(try_poss);
-						if (dead_end || small_loop) {
+						auto res = solve(try_poss);
+						const bool solved = res == Done;
+						const bool dead_end = res == DeadEnd;
+						const bool small_loop = !solved && !dead_end && has_small_loops(try_poss);
+						if (solved) {
+							printf("Solved! Cost = %ld\n", score_map(try_poss));
+							dump(try_poss);
+						} else if (dead_end || small_loop) {
 							// didn't work
 							// p &= ~(1 << bit);
 						} else {
