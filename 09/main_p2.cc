@@ -5,6 +5,10 @@
 #include <deque>
 #include <string_view>
 
+#ifdef VIZ
+#include "viz/viz_solver.hh"
+#endif
+
 // Tests:
 // constexpr std::array<std::string_view, 6> map = {
 // 	"...#..",
@@ -258,7 +262,6 @@ constexpr uint8_t find_possibilities(Poss const &poss, int cell) {
 	if (is_down_facing(poss, x, y - 1)) {
 		possible &= ~(H | F | S);
 	}
-
 	return possible;
 }
 
@@ -268,7 +271,6 @@ constexpr Result solve(Poss &poss) {
 	int i = 0;
 	while (true) {
 		bool progress = false;
-		// int num_unknown = 0;
 
 		for (auto y = 0; y < Height; y++) {
 			for (auto x = 0; x < Width; x++) {
@@ -277,30 +279,20 @@ constexpr Result solve(Poss &poss) {
 				if (c == '#')
 					continue;
 
-				if (to_char(poss[y][x]) == '.') {
-					// num_unknown++;
+				// if (to_char(poss[y][x]) == '.') {
 
-					uint8_t possible = find_possibilities(poss, cell_num({x, y}));
-					// printf("%d: row %d col %d: poss %x\n", i++, y, x, possible);
+				uint8_t possible = find_possibilities(poss, cell_num({x, y}));
 
-					if (possible == 0) {
-						printf("Found impossible cell row %d col %d. Solve failed\n", y, x);
-						return DeadEnd;
-					}
-
-					if (possible != poss[y][x]) {
-						// we made progress, keep going
-						poss[y][x] = possible;
-						progress = true;
-						// if (to_char(possible) != '.') {
-						// 	// printf("Set [%d][%d] to %c\n", y, x, to_char(possible));
-						// 	num_unknown--;
-						// } else {
-						// 	// printf("Set [%d][%d] to poss %x\n", y, x, possible);
-						// }
-						// dump(poss);
-					}
+				if (possible == 0) {
+					printf("Found impossible cell row %d col %d. Solve failed\n", y, x);
+					return DeadEnd;
 				}
+
+				if (possible != poss[y][x]) {
+					poss[y][x] = possible;
+					progress = true;
+				}
+				// }
 			}
 		}
 		if (!progress)
@@ -325,29 +317,80 @@ struct SavedState {
 	Poss poss;
 };
 
+constexpr auto move_one = [](int cell, int last_cell, uint8_t pos) {
+	if (pos == H)
+		cell += (last_cell < cell) ? 1 : -1;
+	if (pos == V)
+		cell += (last_cell < cell) ? Width : -Width;
+	if (pos == F)
+		cell += (last_cell == cell + 1) ? Width : 1;
+	if (pos == S)
+		cell += (last_cell < cell) ? Width : -1;
+	if (pos == L)
+		cell += (last_cell < cell) ? 1 : -Width;
+	if (pos == J)
+		cell += (last_cell == cell - 1) ? -Width : -1;
+	return cell;
+};
+static_assert(move_one(100, 99, J) == 100 - Width);
+static_assert(move_one(100, 100 - Width, J) == 99);
+
+constexpr bool has_small_loops(Poss const &poss) {
+	// follow each cell, marking as visited, and reporting failure if it loops
+	std::array<std::array<bool, Width>, Height> visited{};
+	for (auto &row : visited) {
+		for (auto &v : row) {
+			v = false;
+		}
+	}
+
+	for (auto y = 0; y < Height; y++) {
+		for (auto x = 0; x < Width; x++) {
+			if (visited[y][x])
+				continue;
+			visited[y][x] = true;
+
+			if (to_char(poss[y][x]) == '.' || to_char(poss[y][x]) == '#')
+				continue;
+
+			auto start_cell = cell_num({x, y});
+			// We're on a trace. Follow it. last=cell is fine, doesn't matter which way we move
+			auto cell = cell_num({x, y});
+			auto last_cell = cell_num({x, y});
+			while (true) {
+				auto [cur_x, cur_y] = XY(cell);
+				visited[cur_y][cur_x] = true;
+				if (x == 3 && y == 3)
+					printf(
+						"HSL: check %d,%d 0x%x (%c)\n", cur_x, cur_y, poss[cur_y][cur_x], to_char(poss[cur_y][cur_x]));
+				auto p = find_possibilities(poss, cell);
+				auto next_cell = move_one(cell, last_cell, p);
+				if (next_cell == cell) {
+					// found a . cell, this is not a loop
+					if (x == 3 && y == 3)
+						printf("didnt move\n");
+					break;
+				}
+				last_cell = cell;
+				cell = next_cell;
+				if (cell == start_cell) {
+					// found a small loop, abort
+					auto [start_x, start_y] = XY(start_cell);
+					printf("Found small loop near %d,%d\n", start_x, start_y);
+					return true;
+				}
+			}
+		}
+	}
+
+	return false;
+}
+
 // Follows already laid-down traces from start_cell, and returns end_cell and dir
 // follow existing tracks and fill in spots where only one can fit (updates poss)
 // stop when we get to a decision
 State follow(Poss &poss, State state) {
 	const auto orig_state = state;
-
-	constexpr auto move_one = [](int cell, int last_cell, uint8_t pos) {
-		if (pos == H)
-			cell += (last_cell < cell) ? 1 : -1;
-		if (pos == V)
-			cell += (last_cell < cell) ? Width : -Width;
-		if (pos == F)
-			cell += (last_cell == cell + 1) ? Width : 1;
-		if (pos == S)
-			cell += (last_cell < cell) ? Width : -1;
-		if (pos == L)
-			cell += (last_cell < cell) ? 1 : -Width;
-		if (pos == J)
-			cell += (last_cell == cell - 1) ? -Width : -1;
-		return cell;
-	};
-	static_assert(move_one(100, 99, J) == 100 - Width);
-	static_assert(move_one(100, 100 - Width, J) == 99);
 
 	while (true) {
 		auto [x, y] = XY(state.cell);
@@ -359,9 +402,10 @@ State follow(Poss &poss, State state) {
 		state.cells_covered++;
 		state.last_cell = state.cell;
 		state.cell = next_cell;
-		if (state.cell == orig_state.cell) { //looped
+		if (next_cell == orig_state.cell) { //looped
+			// Subtract out the cells counted twice when we looped
+			state.cells_covered -= orig_state.cells_covered;
 			break;
-			// return orig_state;
 		}
 	}
 
@@ -395,12 +439,19 @@ bool make_loop(int start_cell, int last_cell, Poss &poss) {
 	State state{start_cell, last_cell, 1};
 	state.cells_covered = 1; //cells_covered(poss);
 
+#ifdef VIZ
+	viz::init(&poss[0][0], Width, Height, Goal, start_cell, last_cell);
+#endif
+
 	push_cell_possibilities(poss, state);
 
 	while (!todo.empty()) {
-		auto saved_state = todo.back();
+		auto saved_state = todo.front();
 		auto &state = saved_state.state;
-		todo.pop_back();
+		todo.pop_front();
+#ifdef VIZ
+		viz::on_pop(state.cells_covered);
+#endif
 		{
 			auto [x, y] = XY(state.cell);
 			saved_state.poss[y][x] = state.trace_to_try;
@@ -411,19 +462,41 @@ bool make_loop(int start_cell, int last_cell, Poss &poss) {
 
 		auto last_state = state;
 		state = follow(saved_state.poss, state);
+		printf("Cells covered = %d\n", saved_state.state.cells_covered);
 		// printf("Cells covered = %d\n", saved_state.state.cells_covered);
 		if (state.cell == last_state.cell) {
-			if (saved_state.state.cells_covered >= Goal - 1) {
+			if (saved_state.state.cells_covered == Goal) {
 				printf("Goal\n");
 				printf("Cost: %ld\n", score_map(saved_state.poss));
 				dump(saved_state.poss);
 				poss = saved_state.poss;
+#ifdef VIZ
+				viz::on_finish(viz::Goal, &poss[0][0], saved_state.state.cells_covered);
+#endif
 				return true;
+			} else {
+#ifdef VIZ
+				viz::on_closed_loop();
+#endif
 			}
+		} else if (solve(saved_state.poss) == DeadEnd || has_small_loops(saved_state.poss)) {
+#ifdef VIZ
+			viz::on_pruned();
+#endif
 		} else {
+#ifdef VIZ
+			auto before = todo.size();
+#endif
 			push_cell_possibilities(saved_state.poss, state);
+#ifdef VIZ
+			if (todo.size() == before)
+				viz::on_dead_end();
+#endif
 		}
 	}
+#ifdef VIZ
+	viz::on_finish(viz::Exhausted, &poss[0][0], 0);
+#endif
 	return false;
 }
 
@@ -438,8 +511,7 @@ int main() {
 
 	// Part 2
 	// make_loop(0, 6, poss);
-	printf("Goal: cover %d. Starting: %d\n", Goal, cells_covered(poss));
-	make_loop(35, 34, poss);
+	make_loop(0, Width, poss);
 	// std::deque<Node> todo;
 	// check(poss, 0, todo);
 }
