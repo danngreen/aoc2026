@@ -71,10 +71,7 @@ constexpr int solve_bot(std::span<const std::string_view> reg, int bot_i) {
 		// printf("At r%d,c%d with %d moves, came from %x\n", here.r, here.c, here.moves, here.dir);
 		if (reg[here.r][here.c] == 'S') {
 			printf("At goal with %d moves\n", here.moves);
-			if (!moves)
-				moves = here.moves;
-			else
-				moves = std::min(moves, here.moves);
+			moves = std::min(moves == 0 ? here.moves : moves, here.moves);
 			continue;
 		}
 
@@ -85,10 +82,10 @@ constexpr int solve_bot(std::span<const std::string_view> reg, int bot_i) {
 			if (!(dirs & dir) || here.dir == dir)
 				continue;
 
-			// skip if already visited
+			// Make the move
 			auto next = move_by(here, DIRS(dir));
 
-			// Otherwise record this so we can branch back later
+			// record this so we can branch back later
 			todo.push_front(next);
 		}
 	}
