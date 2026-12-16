@@ -101,6 +101,17 @@ constexpr int solve_region(std::span<const std::string_view> reg) {
 	return sum;
 }
 
+int solve_tandem_region(std::span<const std::string_view> reg) {
+	int moves = 0;
+	// same as solve_bot, but:
+	// keep track of all bots pos in the todo stack: int r[max], c[max], moves, Pos(?)
+	// there's no "dir we came from" because we might want to go EW in order to line bots up
+	// So how do we keep from oscillating? Store prev pos for all bots?
+	// if any bot can move in a dir, it's valid:
+	// valid_dirs(here.r[bot1], here.c[bot1]) | valid_dirs(here.r[bot2], here.c[bot2]) | ...
+	return moves;
+}
+
 int main() {
 	long product = 1;
 	for (auto &reg : regions) {
