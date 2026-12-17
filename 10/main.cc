@@ -4,6 +4,7 @@
 #include <cstdlib>
 #include <deque>
 #include <ranges>
+#include <set>
 
 //bit field
 enum DIRS : uint8_t { S = 1 << 0, E = 1 << 1, N = 1 << 2, W = 1 << 3, None = 0 };
@@ -108,12 +109,13 @@ constexpr int solve_region(std::span<const std::string_view> reg) {
 struct Pos {
 	int r;
 	int c;
+
+	auto operator<=>(const Pos &) const = default;
 };
 
 template<size_t NumBots>
 struct PosTandem {
 	std::array<Pos, NumBots> pos;
-	std::array<DIRS, NumBots> dir; // knowing this keeps us from oscillating
 	int moves;
 };
 
@@ -123,23 +125,26 @@ int solve_tandem_region(std::span<const std::string_view> reg) {
 
 	std::deque<PosTandem<NumBots>> todo;
 
+	std::set<std::array<Pos, NumBots>> visited;
+
 	//bots always start in row 1, col 1 for their sub-region
 	PosTandem<NumBots> start;
 	for (auto i = 0; i < NumBots; i++) {
 		start.pos[i] = {1, 1 + (GoalCol(reg) + 1) * i};
-		start.dir[i] = N;
 	}
 	start.moves = 0;
 	todo.push_front(start);
+	visited.insert(start.pos);
 
 	while (!todo.empty()) {
 		auto here = todo.front();
 		todo.pop_front();
 
-		// Log positions and check if at goal
 		// if (here.moves > 10)
 		// 	break;
-		log_bots(reg, here, todo.size());
+
+		// Log positions and check if at goal
+		// log_bots(reg, here, todo.size());
 
 		int bots_at_goal = 0;
 		for (auto i = 0; i < NumBots; i++) {
@@ -149,8 +154,9 @@ int solve_tandem_region(std::span<const std::string_view> reg) {
 		}
 		if (bots_at_goal == NumBots) {
 			printf("All bots at goal!\n");
-			moves = std::min(moves == 0 ? here.moves : moves, here.moves);
-			continue;
+			return here.moves;
+			// moves = std::min(moves == 0 ? here.moves : moves, here.moves);
+			// continue;
 		}
 
 		// Queue valid directions
@@ -165,22 +171,19 @@ int solve_tandem_region(std::span<const std::string_view> reg) {
 			if (!(dirs & dir))
 				continue;
 
-			// If *all* bots moved the way they came from, it's not a valid dir
-			if (std::ranges::all_of(here.dir, [dir](auto &heredir) { return heredir == dir || heredir == None; }))
-				continue;
-
 			// Queue the move
 			PosTandem<NumBots> next;
 			next.moves = here.moves + 1;
 			for (auto i = 0; i < NumBots; i++) {
-				auto n = move_by(reg, {here.pos[i].r, here.pos[i].c, 0, here.dir[i]}, DIRS(dir));
+				auto n = move_by(reg, {here.pos[i].r, here.pos[i].c, 0, None}, DIRS(dir));
 				next.pos[i].r = n.r;
 				next.pos[i].c = n.c;
-				next.dir[i] = n.dir;
 			}
 
-			// record this so we can branch back later
-			todo.push_front(next);
+			if (!visited.contains(next.pos)) {
+				todo.push_back(next);
+				visited.insert(next.pos);
+			}
 		}
 	}
 
@@ -196,5 +199,36 @@ int main() {
 
 	printf("Part 1: %ld\n", product);
 
-	solve_tandem_region<NumRobots(region1)>(region1);
+	product = 1;
+	{
+		printf("Region 1: \n");
+		auto moves = solve_tandem_region<NumRobots(region1)>(region1);
+		printf("Moves: %d\n", moves);
+		product *= moves;
+	}
+	{
+		printf("Region 2: \n");
+		auto moves = solve_tandem_region<NumRobots(region2)>(region2);
+		printf("Moves: %d\n", moves);
+		product *= moves;
+	}
+	{
+		printf("Region 3: \n");
+		auto moves = solve_tandem_region<NumRobots(region3)>(region3);
+		printf("Moves: %d\n", moves);
+		product *= moves;
+	}
+	{
+		printf("Region 4: \n");
+		auto moves = solve_tandem_region<NumRobots(region4)>(region4);
+		printf("Moves: %d\n", moves);
+		product *= moves;
+	}
+	{
+		printf("Region 5: \n");
+		auto moves = solve_tandem_region<NumRobots(region5)>(region5);
+		printf("Moves: %d\n", moves);
+		product *= moves;
+	}
+	printf("Test Part 2: %ld\n", product);
 }

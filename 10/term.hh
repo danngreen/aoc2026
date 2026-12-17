@@ -85,7 +85,7 @@ static void log_bots(auto const &reg, auto &here, size_t stack_size) {
 			int ch = cell;
 			for (auto i = 0; i < here.pos.size(); i++) {
 				if (r == here.pos[i].r && c == here.pos[i].c)
-					ch = to_char[here.dir[i]];
+					ch = '@'; //to_char[here.dir[i]];
 			}
 			if (ch == '#')
 				printf("%s", "█");
