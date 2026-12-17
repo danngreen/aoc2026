@@ -4,6 +4,8 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 set(CMAKE_BUILD_TYPE "RelWithDebInfo")
 # set(CMAKE_BUILD_TYPE "Debug")
 
+set(CMAKE_CXX_COMPILER g++-16)
+
 project(
   AOC2026
   VERSION 0.10

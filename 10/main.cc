@@ -206,40 +206,50 @@ int main() {
 		printf("Region: \n");
 		product *= solve_region(reg);
 	}
-
 	printf("Part 1: %ld\n", product);
 
-	// FIXME: need to iterate these
 	product = 1;
-	{
-		printf("Region 1: \n");
-		auto moves = solve_tandem_region<NumRobots(region1)>(region1);
+
+	// Need g++-16 to use this:
+	template for (constexpr auto i : std::views::iota(0zu, regions.size())) {
+		printf("Region %zu:\n", i + 1);
+		auto moves = solve_tandem_region<NumRobots(regions[i])>(regions[i]);
 		printf("Moves: %d\n", moves);
 		product *= moves;
 	}
-	{
-		printf("Region 2: \n");
-		auto moves = solve_tandem_region<NumRobots(region2)>(region2);
-		printf("Moves: %d\n", moves);
-		product *= moves;
-	}
-	{
-		printf("Region 3: \n");
-		auto moves = solve_tandem_region<NumRobots(region3)>(region3);
-		printf("Moves: %d\n", moves);
-		product *= moves;
-	}
-	{
-		printf("Region 4: \n");
-		auto moves = solve_tandem_region<NumRobots(region4)>(region4);
-		printf("Moves: %d\n", moves);
-		product *= moves;
-	}
-	{
-		printf("Region 5: \n");
-		auto moves = solve_tandem_region<NumRobots(region5)>(region5);
-		printf("Moves: %d\n", moves);
-		product *= moves;
-	}
+
+	// Otherwise can do a messy-looking index_sequence thing.
+	// but it's more readable just to do this:
+	// {
+	// 	printf("Region 1: \n");
+	// 	auto moves = solve_tandem_region<NumRobots(region1)>(region1);
+	// 	printf("Moves: %d\n", moves);
+	// 	product *= moves;
+	// }
+	// {
+	// 	printf("Region 2: \n");
+	// 	auto moves = solve_tandem_region<NumRobots(region2)>(region2);
+	// 	printf("Moves: %d\n", moves);
+	// 	product *= moves;
+	// }
+	// {
+	// 	printf("Region 3: \n");
+	// 	auto moves = solve_tandem_region<NumRobots(region3)>(region3);
+	// 	printf("Moves: %d\n", moves);
+	// 	product *= moves;
+	// }
+	// {
+	// 	printf("Region 4: \n");
+	// 	auto moves = solve_tandem_region<NumRobots(region4)>(region4);
+	// 	printf("Moves: %d\n", moves);
+	// 	product *= moves;
+	// }
+	// {
+	// 	printf("Region 5: \n");
+	// 	auto moves = solve_tandem_region<NumRobots(region5)>(region5);
+	// 	printf("Moves: %d\n", moves);
+	// 	product *= moves;
+	// }
+
 	printf("Test Part 2: %ld\n", product);
 }
