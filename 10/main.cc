@@ -1,18 +1,18 @@
 // #include "test_input.hh"
 #include "input.hh"
+#include "term.hh"
+#include <cstdlib>
 #include <deque>
 #include <ranges>
 
 //bit field
 enum DIRS : uint8_t { S = 1 << 0, E = 1 << 1, N = 1 << 2, W = 1 << 3, None = 0 };
 
-struct Pos {
+struct BranchPos {
 	int r;
 	int c;
 	int moves;
 	DIRS dir; // dir we came from
-
-	// auto operator<=>(const Pos &) const = default;
 };
 
 constexpr uint8_t valid_dirs(std::span<const std::string_view> reg, int r, int c) {
@@ -28,16 +28,19 @@ constexpr uint8_t valid_dirs(std::span<const std::string_view> reg, int r, int c
 	return dirs;
 }
 
-constexpr Pos move_by(Pos pos, DIRS dir) {
-	if (dir == N)
+constexpr BranchPos move_by(std::span<const std::string_view> reg, BranchPos pos, DIRS dir) {
+	auto valid = valid_dirs(reg, pos.r, pos.c);
+
+	if (dir == N && (valid & N))
 		return {pos.r - 1, pos.c, pos.moves + 1, S};
-	if (dir == S)
+	if (dir == S && (valid & S))
 		return {pos.r + 1, pos.c, pos.moves + 1, N};
-	if (dir == W)
+	if (dir == W && (valid & W))
 		return {pos.r, pos.c - 1, pos.moves + 1, E};
-	if (dir == E)
+	if (dir == E && (valid & E))
 		return {pos.r, pos.c + 1, pos.moves + 1, W};
-	// didn't move
+
+	// else it didn't move
 	pos.dir = None;
 	return pos;
 }
@@ -57,17 +60,16 @@ static_assert(valid_dirs(test_reg, 3, 2) == (N | E | W));
 static_assert(valid_dirs(test_reg, 3, 3) == (N | W));
 
 constexpr int solve_bot(std::span<const std::string_view> reg, int bot_i) {
-	// doesn't seem to be a lot of branches
-	// so we could do BFS or DFS?
 	int moves = 0;
 
-	std::deque<Pos> todo;
+	std::deque<BranchPos> todo;
 	//bots always start in row 1, col 1 for their sub-region
 	todo.push_front({1, 1 + (GoalCol(reg) + 1) * bot_i, 0, None});
 
 	while (!todo.empty()) {
 		auto here = todo.front();
 		todo.pop_front();
+
 		// printf("At r%d,c%d with %d moves, came from %x\n", here.r, here.c, here.moves, here.dir);
 		if (reg[here.r][here.c] == 'S') {
 			printf("At goal with %d moves\n", here.moves);
@@ -83,7 +85,7 @@ constexpr int solve_bot(std::span<const std::string_view> reg, int bot_i) {
 				continue;
 
 			// Make the move
-			auto next = move_by(here, DIRS(dir));
+			auto next = move_by(reg, here, DIRS(dir));
 
 			// record this so we can branch back later
 			todo.push_front(next);
@@ -101,14 +103,87 @@ constexpr int solve_region(std::span<const std::string_view> reg) {
 	return sum;
 }
 
+///////////////////////////
+
+struct Pos {
+	int r;
+	int c;
+};
+
+template<size_t NumBots>
+struct PosTandem {
+	std::array<Pos, NumBots> pos;
+	std::array<DIRS, NumBots> dir; // knowing this keeps us from oscillating
+	int moves;
+};
+
+template<int NumBots>
 int solve_tandem_region(std::span<const std::string_view> reg) {
 	int moves = 0;
-	// same as solve_bot, but:
-	// keep track of all bots pos in the todo stack: int r[max], c[max], moves, Pos(?)
-	// there's no "dir we came from" because we might want to go EW in order to line bots up
-	// So how do we keep from oscillating? Store prev pos for all bots?
-	// if any bot can move in a dir, it's valid:
-	// valid_dirs(here.r[bot1], here.c[bot1]) | valid_dirs(here.r[bot2], here.c[bot2]) | ...
+
+	std::deque<PosTandem<NumBots>> todo;
+
+	//bots always start in row 1, col 1 for their sub-region
+	PosTandem<NumBots> start;
+	for (auto i = 0; i < NumBots; i++) {
+		start.pos[i] = {1, 1 + (GoalCol(reg) + 1) * i};
+		start.dir[i] = N;
+	}
+	start.moves = 0;
+	todo.push_front(start);
+
+	while (!todo.empty()) {
+		auto here = todo.front();
+		todo.pop_front();
+
+		// Log positions and check if at goal
+		// if (here.moves > 10)
+		// 	break;
+		log_bots(reg, here, todo.size());
+
+		int bots_at_goal = 0;
+		for (auto i = 0; i < NumBots; i++) {
+			if (reg[here.pos[i].r][here.pos[i].c] == 'S') {
+				bots_at_goal++;
+			}
+		}
+		if (bots_at_goal == NumBots) {
+			printf("All bots at goal!\n");
+			moves = std::min(moves == 0 ? here.moves : moves, here.moves);
+			continue;
+		}
+
+		// Queue valid directions
+		// If *any* bot can move in a direction, then it's valid
+		uint8_t dirs = 0;
+		for (auto i = 0; i < NumBots; i++) {
+			dirs |= valid_dirs(reg, here.pos[i].r, here.pos[i].c);
+		}
+
+		for (auto d = 0; d < 4; d++) {
+			auto dir = 1 << d;
+			if (!(dirs & dir))
+				continue;
+
+			// If *all* bots moved the way they came from, it's not a valid dir
+			if (std::ranges::all_of(here.dir, [dir](auto &heredir) { return heredir == dir || heredir == None; }))
+				continue;
+
+			// Queue the move
+			PosTandem<NumBots> next;
+			next.moves = here.moves + 1;
+			for (auto i = 0; i < NumBots; i++) {
+				auto n = move_by(reg, {here.pos[i].r, here.pos[i].c, 0, here.dir[i]}, DIRS(dir));
+				next.pos[i].r = n.r;
+				next.pos[i].c = n.c;
+				next.dir[i] = n.dir;
+			}
+
+			// record this so we can branch back later
+			todo.push_front(next);
+		}
+	}
+
 	return moves;
 }
 
@@ -120,4 +195,6 @@ int main() {
 	}
 
 	printf("Part 1: %ld\n", product);
+
+	solve_tandem_region<NumRobots(region1)>(region1);
 }
