@@ -104,6 +104,13 @@ constexpr int solve_region(std::span<const std::string_view> reg) {
 
 ///////////////////////////
 // Part 2
+// This works but is slow 1-2min.
+// Improvement: first solve for each robot and make a map
+// with a value in each cell saying how far we are from the optimal route.
+// Then use a priority queue instead of a deque, giving each entry a
+// score (priority) based on the value for the cell in that map.
+// Make some threshold, below which we drop the worst entries
+// That way we don't waste time exploring known dead-ends.
 //////////////////////////
 
 struct Pos {
