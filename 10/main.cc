@@ -6,14 +6,14 @@
 #include <ranges>
 #include <set>
 
-//bit field
+//bit field because I like bitfields
 enum DIRS : uint8_t { S = 1 << 0, E = 1 << 1, N = 1 << 2, W = 1 << 3, None = 0 };
 
 struct BranchPos {
 	int r;
 	int c;
 	int moves;
-	DIRS dir; // dir we came from
+	DIRS dir; // dir we came from (instead of keeping track of visited cells)
 };
 
 constexpr uint8_t valid_dirs(std::span<const std::string_view> reg, int r, int c) {
@@ -30,15 +30,13 @@ constexpr uint8_t valid_dirs(std::span<const std::string_view> reg, int r, int c
 }
 
 constexpr BranchPos move_by(std::span<const std::string_view> reg, BranchPos pos, DIRS dir) {
-	auto valid = valid_dirs(reg, pos.r, pos.c);
-
-	if (dir == N && (valid & N))
+	if (dir == N)
 		return {pos.r - 1, pos.c, pos.moves + 1, S};
-	if (dir == S && (valid & S))
+	if (dir == S)
 		return {pos.r + 1, pos.c, pos.moves + 1, N};
-	if (dir == W && (valid & W))
+	if (dir == W)
 		return {pos.r, pos.c - 1, pos.moves + 1, E};
-	if (dir == E && (valid & E))
+	if (dir == E)
 		return {pos.r, pos.c + 1, pos.moves + 1, W};
 
 	// else it didn't move
@@ -105,11 +103,14 @@ constexpr int solve_region(std::span<const std::string_view> reg) {
 }
 
 ///////////////////////////
+// Part 2
+//////////////////////////
 
 struct Pos {
 	int r;
 	int c;
 
+	// This give us std::less<Pos> so we can use std::set<std::array<Pos, N>>
 	auto operator<=>(const Pos &) const = default;
 };
 
@@ -118,6 +119,21 @@ struct PosTandem {
 	std::array<Pos, NumBots> pos;
 	int moves;
 };
+
+constexpr Pos move_if_valid(std::span<const std::string_view> reg, Pos pos, DIRS dir) {
+	auto valid = valid_dirs(reg, pos.r, pos.c);
+
+	if (dir == N && (valid & N))
+		return {pos.r - 1, pos.c};
+	if (dir == S && (valid & S))
+		return {pos.r + 1, pos.c};
+	if (dir == W && (valid & W))
+		return {pos.r, pos.c - 1};
+	if (dir == E && (valid & E))
+		return {pos.r, pos.c + 1};
+
+	return pos;
+}
 
 template<int NumBots>
 int solve_tandem_region(std::span<const std::string_view> reg) {
@@ -140,10 +156,7 @@ int solve_tandem_region(std::span<const std::string_view> reg) {
 		auto here = todo.front();
 		todo.pop_front();
 
-		// if (here.moves > 10)
-		// 	break;
-
-		// Log positions and check if at goal
+		// Visualize positions in terminal
 		// log_bots(reg, here, todo.size());
 
 		int bots_at_goal = 0;
@@ -153,10 +166,8 @@ int solve_tandem_region(std::span<const std::string_view> reg) {
 			}
 		}
 		if (bots_at_goal == NumBots) {
-			printf("All bots at goal!\n");
+			// printf("All bots at goal!\n");
 			return here.moves;
-			// moves = std::min(moves == 0 ? here.moves : moves, here.moves);
-			// continue;
 		}
 
 		// Queue valid directions
@@ -171,15 +182,14 @@ int solve_tandem_region(std::span<const std::string_view> reg) {
 			if (!(dirs & dir))
 				continue;
 
-			// Queue the move
+			// Calculate each possible move
 			PosTandem<NumBots> next;
 			next.moves = here.moves + 1;
 			for (auto i = 0; i < NumBots; i++) {
-				auto n = move_by(reg, {here.pos[i].r, here.pos[i].c, 0, None}, DIRS(dir));
-				next.pos[i].r = n.r;
-				next.pos[i].c = n.c;
+				next.pos[i] = move_if_valid(reg, {here.pos[i].r, here.pos[i].c}, DIRS(dir));
 			}
 
+			// Queue the move (BFS) if it's not something we aleady tried
 			if (!visited.contains(next.pos)) {
 				todo.push_back(next);
 				visited.insert(next.pos);
@@ -199,6 +209,7 @@ int main() {
 
 	printf("Part 1: %ld\n", product);
 
+	// FIXME: need to iterate these
 	product = 1;
 	{
 		printf("Region 1: \n");
