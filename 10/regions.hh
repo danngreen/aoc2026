@@ -13,6 +13,10 @@ constexpr int GoalCol(std::span<const std::string_view> reg) {
 	return ((width - 1) / num_bots) - 1;
 }
 
+constexpr int GoalCol(std::span<const std::string_view> reg, int bot_i) {
+	return (bot_i + 1) * (GoalCol(reg) + 1) - 1;
+}
+
 constexpr int GoalRow(std::span<const std::string_view> reg) {
 	const auto height = reg.size();
 	return height - 2; // - top wall - bottom wall
