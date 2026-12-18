@@ -14,7 +14,7 @@ project(
 
 set(CMAKE_CXX_STANDARD 26)
 
-add_executable(AOC main.cc)
+add_executable(AOC main_p2_astar.cc)
 
 add_subdirectory(../cpputil ${CMAKE_CURRENT_BINARY_DIR}/cpputil)
 target_link_libraries(AOC cpputil)
