@@ -74,7 +74,7 @@ constexpr int solve_bot(std::span<const std::string_view> reg, int bot_i) {
 
 		// printf("At r%d,c%d with %d moves, came from %x\n", here.r, here.c, here.moves, here.dir);
 		if (reg[here.r][here.c] == 'S') {
-			printf("At goal with %d moves\n", here.moves);
+			// printf("At goal with %d moves\n", here.moves);
 			moves = std::min(moves == 0 ? here.moves : moves, here.moves);
 			continue;
 		}
@@ -120,9 +120,18 @@ struct Pos {
 
 template<size_t NumBots>
 struct PosTandem {
-	std::array<Pos, NumBots> pos;
-	int moves;
 	int score; //moves + max(heuristic(pos[0..N]));
+	int moves;
+	std::array<Pos, NumBots> pos;
+
+	// Define a custom comparison operator backwards (less is more) because we want to invert std::priority_queue to be a min-heap.
+	// That is, less distance is better.
+	// Probably a bad idea... but using std::greater doesn't do the same thing, not sure why:
+	// This way does ~5k pops from the queue, and using std::greater does ~8k pops.
+	// Could it be hitting a lot of tie-breakers and using `pos`?
+	auto operator<=>(const PosTandem &a) const {
+		return a.score < score ? -1 : a.score > score ? 1 : a.moves < moves ? 1 : a.moves > moves ? -1 : 0;
+	}
 };
 
 // This is a map of the shortest path length to the goal for each cell
@@ -211,17 +220,10 @@ int solve_tandem_region(std::span<const std::string_view> reg) {
 	auto dists = populate_dist_to_goal(reg);
 
 	int moves = 0;
+	int states_tried = 0;
 
-	struct LowerPriority {
-		bool operator()(PosTandem<NumBots> const &a, PosTandem<NumBots> const &b) {
-			if (a.score == b.score)
-				return a.moves < b.moves; // tiebreaker: prefer states further along
-			else
-				return a.score > b.score; // make it a min-heap by using > for "less"
-		}
-	};
-	std::priority_queue<PosTandem<NumBots>, std::vector<PosTandem<NumBots>>, LowerPriority> todo;
-	// std::priority_queue<PosTandem<NumBots>, std::vector<PosTandem<NumBots>>, std::greater<PosTandem<NumBots>>> todo;
+	// Actually a min-heap, see PosTandem::operator<=>()
+	std::priority_queue<PosTandem<NumBots>> todo;
 
 	// Best moves score for each cell
 	std::map<std::array<Pos, NumBots>, int> best_moves;
@@ -238,6 +240,7 @@ int solve_tandem_region(std::span<const std::string_view> reg) {
 	while (!todo.empty()) {
 		auto here = todo.top();
 		todo.pop();
+		states_tried++;
 
 		if (here.moves > best_moves[here.pos])
 			continue;
@@ -252,6 +255,7 @@ int solve_tandem_region(std::span<const std::string_view> reg) {
 			}
 		}
 		if (bots_at_goal == NumBots) {
+			printf("Tried %d states\n", states_tried);
 			return here.moves;
 		}
 
@@ -291,7 +295,7 @@ int solve_tandem_region(std::span<const std::string_view> reg) {
 int main() {
 	long product = 1;
 	for (auto &reg : regions) {
-		printf("Region: \n");
+		// printf("Region: \n");
 		product *= solve_region(reg);
 	}
 	printf("Part 1: %ld\n", product);
