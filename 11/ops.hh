@@ -1,8 +1,27 @@
 #pragma once
+#include <algorithm>
 #include <optional>
 #include <variant>
 
 using PossibleInput = std::pair<std::optional<long>, std::optional<long>>;
+
+struct Range {
+	long min;
+	long max;
+	constexpr bool operator==(const Range &a) const = default;
+
+	// Merges the given range into our values if it overlaps or touches with no gaps
+	// Returns true if merged, false if not
+	constexpr bool merge(Range b) {
+		// <= 1 means no gap: [1,2] [3,4]  =>  if (3 - 2 <= 1)
+		if (std::max(min, b.min) - std::min(max, b.max) <= long(1)) {
+			min = std::min(min, b.min);
+			max = std::max(max, b.max);
+			return true;
+		}
+		return false;
+	}
+};
 
 // acc = acc + x
 struct Add {
@@ -41,10 +60,35 @@ struct AddIfLess {
 			return {out - x, {}};
 		return {{}, {}}; //error
 	}
+
+	constexpr std::pair<Range, Range> inverse(Range out) {
+		// TODO: calculate based on how ranges overlap
+
+		auto low = inverse(out.min);
+		auto high = inverse(out.max);
+
+		std::pair<Range, Range> in{};
+
+		// if (low.first && high.first)
+		// 	in.first = {*low.first, *high.first};
+		// else if (low.first)
+		// 	in.first = {*low.first, *low.first};
+		// else if (high.first)
+		// 	in.first = {*high.first, *high.first};
+
+		// TODO:
+	}
 };
 
 // acc = acc + -1 if acc < 2384
 static_assert(AddIfLess{-1, 2384}.inverse(2384) == PossibleInput{2384, {}});
+
+// acc = acc + -2 if acc < 2384
+// 2384..->2384..
+// ..2383->..2381
+// nothing can result in 2382 or 2383:
+static_assert(AddIfLess{-2, 2384}.inverse(2382) == PossibleInput{{}, {}});
+static_assert(AddIfLess{-2, 2384}.inverse(2383) == PossibleInput{{}, {}});
 
 //acc = acc + x if acc > y
 struct AddIfGreater {
