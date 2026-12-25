@@ -23,6 +23,8 @@ struct Range {
 	}
 };
 
+using PossibleRangeInput = std::pair<std::optional<Range>, std::optional<Range>>;
+
 // acc = acc + x
 struct Add {
 	long x;
@@ -32,6 +34,9 @@ struct Add {
 	// out = in + x   ==>    in = out - x
 	constexpr PossibleInput inverse(long out) {
 		return {out - x, {}};
+	}
+	constexpr std::optional<Range> inverse(Range out) {
+		return Range{out.min - x, out.max - x};
 	}
 };
 
@@ -61,28 +66,59 @@ struct AddIfLess {
 		return {{}, {}}; //error
 	}
 
-	constexpr std::pair<Range, Range> inverse(Range out) {
-		// TODO: calculate based on how ranges overlap
+	constexpr std::optional<Range> inverse(Range out) {
+		auto in_gap = [this](long m) {
+			return m >= x + y && m < y;
+		};
 
-		auto low = inverse(out.min);
-		auto high = inverse(out.max);
+		// clamp to outside the gap
+		out.max = in_gap(out.max) ? y - 1L : out.max;
+		out.min = in_gap(out.min) ? y : out.min;
 
-		std::pair<Range, Range> in{};
+		if (out.min > out.max)
+			return {};
 
-		// if (low.first && high.first)
-		// 	in.first = {*low.first, *high.first};
-		// else if (low.first)
-		// 	in.first = {*low.first, *low.first};
-		// else if (high.first)
-		// 	in.first = {*high.first, *high.first};
-
-		// TODO:
+		return Range{out.min < x + y ? out.min - x : out.min, out.max < x + y ? out.max - x : out.max};
 	}
 };
+// x > 0
+static_assert(AddIfLess{2, 10}(4) == 6);
+static_assert(AddIfLess{2, 10}(5) == 7);
+static_assert(AddIfLess{2, 10}(9) == 11);
+static_assert(AddIfLess{2, 10}(10) == 10);
+static_assert(AddIfLess{2, 10}(11) == 11);
+static_assert(AddIfLess{2, 10}(14) == 14);
+// min < y, max >= y
+static_assert(AddIfLess{2, 10}.inverse({6, 14}) == Range{4, 14});
+// min >= y, max >= y
+static_assert(AddIfLess{2, 10}.inverse({12, 14}) == Range{12, 14});
+// min < y, max < y
+static_assert(AddIfLess{2, 10}.inverse({3, 5}) == Range{1, 3});
+
+// x < 0
+static_assert(AddIfLess{-2, 10}(8) == 6);
+static_assert(AddIfLess{-2, 10}(9) == 7);
+static_assert(AddIfLess{-2, 10}(10) == 10);
+static_assert(AddIfLess{-2, 10}(11) == 11);
+static_assert(AddIfLess{-2, 10}(12) == 12);
+static_assert(AddIfLess{-2, 10}(13) == 13);
+static_assert(AddIfLess{-2, 10}(14) == 14);
+// min < y, max >= y
+static_assert(AddIfLess{-2, 10}.inverse({6, 14}) == Range{8, 14});
+// min < y, max is in the gap (x+y < max < y)
+static_assert(AddIfLess{-2, 10}.inverse({6, 9}) == Range{8, 9});
+// min is in the gap, max is >=y
+static_assert(AddIfLess{-2, 10}.inverse({8, 14}) == Range{10, 14});
+// min and max are in the gap
+static_assert(AddIfLess{-2, 10}.inverse({8, 9}) == std::nullopt);
 
 // acc = acc + -1 if acc < 2384
 static_assert(AddIfLess{-1, 2384}.inverse(2384) == PossibleInput{2384, {}});
+static_assert(AddIfLess{-1, 2384}.inverse(2383) == PossibleInput{{}, {}});
 
+static_assert(AddIfLess{-108243733, 1417993798}.inverse({-322435980, 1348909036})->min == -214192247);
+static_assert(AddIfLess{-108243733, 1417993798}.inverse({-322435980, 1348909036})->max == 1417993797);
+static_assert(AddIfLess{-108243733, 1417993798}(1417993797) == 1309750064);
 // acc = acc + -2 if acc < 2384
 // 2384..->2384..
 // ..2383->..2381
@@ -115,6 +151,20 @@ struct AddIfGreater {
 			return {out - x, {}};
 		return {{}, {}}; //error
 	}
+	constexpr std::optional<Range> inverse(Range out) {
+		auto in_gap = [this](long m) {
+			return m > y && m <= x + y;
+		};
+
+		// clamp to the gap
+		out.max = in_gap(out.max) ? y : out.max;
+		out.min = in_gap(out.min) ? y + x + 1L : out.min;
+
+		if (out.min > out.max)
+			return {};
+
+		return Range{out.min > x + y ? out.min - x : out.min, out.max > x + y ? out.max - x : out.max};
+	}
 };
 
 // acc = x - acc
@@ -126,6 +176,9 @@ struct Sub {
 	// out = x - in   ==>   in = x - out
 	constexpr PossibleInput inverse(long out) {
 		return {x - out, {}};
+	}
+	constexpr std::optional<Range> inverse(Range out) {
+		return Range{x - out.min, x - out.max};
 	}
 };
 
@@ -146,6 +199,10 @@ struct SubIfLess {
 
 		return {{}, {}};
 	}
+	constexpr std::optional<Range> inverse(Range out) {
+		//TODO
+		return std::nullopt;
+	}
 };
 
 // acc = x - acc if acc > y
@@ -165,11 +222,61 @@ struct SubIfGreater {
 
 		return {{}, {}};
 	}
+	constexpr PossibleRangeInput inverse(Range out) {
+		//TODO
+		auto one_to_one_region = [this](long m) {
+			return m <= y && m >= x - y;
+		};
+		auto min_11 = one_to_one_region(out.min);
+		auto max_11 = one_to_one_region(out.max);
+		if (min_11 && max_11)
+			return {Range{x - y, y}, {}};
+
+		if (!min_11 && !max_11)
+			return {Range{out.min, out.max}, Range{x - out.max, x - out.min}};
+
+		if (min_11) // && !max_11
+			return {Range{out.min, y}, {}};
+
+		if (max_11) // && !max_11
+			return {Range{out.min, out.max}, Range{y + 1, x - out.min}};
+
+		return {std::nullopt, std::nullopt};
+	}
 };
 
 using Ops = std::variant<Add, AddIfLess, AddIfGreater, Sub, SubIfLess, SubIfGreater>;
 
 //////Tests
+
+// overlap region: [..,-4] => [.., -4]
+static_assert(SubIfGreater{2, 5}(-6) == -6); //overlaps here
+static_assert(SubIfGreater{2, 5}(-5) == -5); //overlaps here
+static_assert(SubIfGreater{2, 5}(-4) == -4); //overlaps here
+// 1:1 region: [-3,5] => [-3,5]
+static_assert(SubIfGreater{2, 5}(-3) == -3);
+static_assert(SubIfGreater{2, 5}(-2) == -2);
+static_assert(SubIfGreater{2, 5}(3) == 3);
+static_assert(SubIfGreater{2, 5}(4) == 4);
+static_assert(SubIfGreater{2, 5}(5) == 5);
+// overlap region: [6,...] => [..., -4]
+static_assert(SubIfGreater{2, 5}(6) == -4); // 2 - 6
+static_assert(SubIfGreater{2, 5}(7) == -5); // 2 - 7
+static_assert(SubIfGreater{2, 5}(8) == -6); // 2 - 8
+
+// out.min and out.max in the 1:1 region
+static_assert(SubIfGreater{2, 5}.inverse({-3, 5}) == PossibleRangeInput{Range{-3, 5}, {}});
+// neither in the 1:1 region
+static_assert(SubIfGreater{2, 5}.inverse({-5, -4}) == PossibleRangeInput{Range{-5, -4}, Range{6, 7}});
+static_assert(SubIfGreater{2, 5}.inverse({-6, -4}) == PossibleRangeInput{Range{-6, -4}, Range{6, 8}});
+// out.max in the 1:1 region
+static_assert(SubIfGreater{2, 5}.inverse({-6, -2}) == PossibleRangeInput{Range{-6, -2}, Range{6, 8}});
+static_assert(SubIfGreater{2, 5}.inverse({-6, 0}) == PossibleRangeInput{Range{-6, 0}, Range{6, 8}});
+// out.min in the 1:1 region, out.max impossible to reach
+static_assert(SubIfGreater{2, 5}.inverse({-2, 7}) == PossibleRangeInput{Range{-2, 5}, {}});
+static_assert(SubIfGreater{2, 5}.inverse({0, 7}) == PossibleRangeInput{Range{0, 5}, {}});
+
+/////////////////
 
 static_assert(SubIfGreater{2, 5}(6) == -4);
 static_assert(SubIfGreater{2, 5}(-4) == -4);
