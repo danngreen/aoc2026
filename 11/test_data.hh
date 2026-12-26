@@ -1,3 +1,4 @@
+#pragma once
 // Test data:
 #include "ops.hh"
 #include <array>

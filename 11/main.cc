@@ -1,4 +1,4 @@
-/* regex
+/* regex to convert input to array data (see test_data.hh)
 %s/acc = acc + \([0-9-]\+\)$/\tAdd{\1},\t\/\/ \0/
 %s/^acc = acc + \([0-9-]\+\) if acc < \([0-9-]\+\)/\tAddIfLess{\1, \2},\t\/\/ \0/
 %s/^acc = acc + \([0-9-]\+\) if acc > \([0-9-]\+\)/\tAddIfGreater{\1, \2},\t\/\/ \0/
