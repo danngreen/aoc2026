@@ -10,12 +10,10 @@
 
 #include "input.hh"
 #include "test_data.hh"
-#include "util/overloaded.hh"
 #include <algorithm>
 #include <cassert>
 #include <numeric>
 #include <ranges>
-#include <set>
 #include <span>
 #include <vector>
 
@@ -40,81 +38,11 @@ int main() {
 
 	/// Part 2:
 
-	constexpr auto step_rev = [](std::set<long> const &vals, Ops op) -> std::set<long> {
-		constexpr auto calc_rev = [](long input, Ops op) -> PossibleInput {
-			return std::visit([=](auto o) { return o.inverse(input); }, op);
-		};
-
-		std::set<long> new_vals;
-		for (auto &a : vals) {
-			auto res = calc_rev(a, op);
-			if (res.first)
-				new_vals.insert(*res.first);
-			if (res.second)
-				new_vals.insert(*res.second);
-		}
-
-		return new_vals;
-	};
-
-	auto solve_rev = [step_rev = step_rev](long init, std::span<const Ops> ops) {
-		std::set<long> vals = {init};
-		int i = ops.size() - 1;
-
-		for (auto &op : std::views::reverse(ops)) {
-			auto new_vals = step_rev(vals, op);
-			vals = new_vals;
-
-			printf("[%d]: %zu solutions\n", i--, vals.size());
-
-			for (auto v : vals) {
-				printf("%ld ", v);
-			}
-			printf("\n");
-
-			// STOP!
-			// if (i == ops.size() - 60)
-			// 	break;
-		}
-		return vals;
-	};
-	auto test_vals = solve_rev(2026, test_ops);
-	printf("Test part 2: %zu solutions\n", test_vals.size());
-
-	// auto vals = solve_rev(2026, ops);
-	// printf("Part 2: %zu solutions\n", vals.size());
-
-	// if integer ranges overlap or have no gap, then return the union, otherwise return original ranges
-	constexpr auto merge_ranges = [](Range a, Range b) -> std::vector<Range> {
-		std::vector<Range> merged;
-		if (a.merge(b)) {
-			merged.emplace_back(a);
-		} else {
-			merged.emplace_back(a);
-			merged.emplace_back(b);
-		}
-		return merged;
-	};
-	static_assert(merge_ranges({1, 2}, {0, 3}).size() == 1);
-	static_assert(merge_ranges({1, 2}, {0, 3})[0] == Range{0, 3});
-	static_assert(merge_ranges({0, 3}, {2, 4}).size() == 1);
-	static_assert(merge_ranges({0, 3}, {2, 4})[0] == Range{0, 4});
-	static_assert(merge_ranges({2, 4}, {0, 3}).size() == 1);
-	static_assert(merge_ranges({2, 4}, {0, 3})[0] == Range{0, 4});
-	static_assert(merge_ranges({2, 4}, {4, 5}).size() == 1);
-	static_assert(merge_ranges({2, 4}, {4, 5})[0] == Range{2, 5});
-	static_assert(merge_ranges({2, 4}, {5, 6}).size() == 1);
-	static_assert(merge_ranges({2, 4}, {5, 6})[0] == Range{2, 6});
-	static_assert(merge_ranges({2, 4}, {6, 7}).size() == 2);
-	static_assert(merge_ranges({2, 4}, {6, 7})[0] == Range{2, 4});
-	static_assert(merge_ranges({2, 4}, {6, 7})[1] == Range{6, 7});
-	static_assert(merge_ranges({5, 5}, {6, 6}).size() == 1);
-	static_assert(merge_ranges({5, 5}, {6, 6})[0] == Range{5, 6});
-
-	// merge a into ranges
+	// merge `a` into `ranges`
 	constexpr auto merge_into = [](Range a, std::vector<Range> &ranges) -> void {
-		if (a.min > a.max)
-			std::swap(a.max, a.min);
+		if (!a.valid())
+			return;
+
 		long merged_i = 0;
 
 		for (auto &r : ranges) {
@@ -165,18 +93,9 @@ int main() {
 		for (auto range : ranges) {
 			auto [r1, r2] = calc_rev(range, op);
 
-			if (ranges.size() <= 4)
-				printf("calc_rev: {%ld,%ld} => %ld,%ld and %ld,%ld\n",
-					   range.min,
-					   range.max,
-					   r1.value_or({-999, -999}).min,
-					   r1.value_or({-999, -999}).max,
-					   r2.value_or({-999, -999}).min,
-					   r2.value_or({-999, -999}).max);
-
-			if (r1 && r1->valid())
+			if (r1)
 				merge_into(*r1, new_ranges);
-			if (r2 && r2->valid())
+			if (r2)
 				merge_into(*r2, new_ranges);
 		}
 
@@ -189,33 +108,21 @@ int main() {
 		});
 	};
 
-	auto solve_ranges_rev = [step_range_rev = step_range_rev,
-							 count_of_range = count_of_range](long init, std::span<const Ops> ops) {
+	constexpr auto solve_ranges_rev = [step_range_rev = step_range_rev,
+									   count_of_range = count_of_range](long init, std::span<const Ops> ops) {
 		std::vector<Range> ranges{{init, init}};
 
 		int i = ops.size() - 1;
 
 		for (auto &op : std::views::reverse(ops)) {
 			ranges = step_range_rev(ranges, op);
-
 			auto sum = count_of_range(ranges);
-			printf("[%d] makes %zu ranges (%ld numbers): ", i--, ranges.size(), sum);
-			if (ranges.size() <= 2) {
-				for (auto r : ranges)
-					printf("{%ld,%ld} ", r.min, r.max);
-			}
-			printf("\n");
 		}
 		return ranges;
 	};
 
-	auto test2_ranges = solve_ranges_rev(2026, test_ops);
-	printf("Test Part 2: %ld\n", count_of_range(test2_ranges));
+	static_assert(count_of_range(solve_ranges_rev(2026, test_ops)) == 40);
 
 	auto part2_ranges = solve_ranges_rev(2026, ops);
 	printf("Part 2: %ld\n", count_of_range(part2_ranges));
-	//133152 too low
-
-	// auto vals = solve_rev(2026, ops);
-	// printf("Part 2: %zu solutions\n", vals.size());
 };

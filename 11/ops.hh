@@ -13,6 +13,9 @@ struct Range {
 	// Merges the given range into our values if it overlaps or touches with no gaps
 	// Returns true if merged, false if not
 	constexpr bool merge(Range b) {
+		// if (!b.valid())
+		// 	return false;
+
 		// <= 1 means no gap: [1,2] [3,4]  =>  if (3 - 2 <= 1)
 		if (std::max(min, b.min) - std::min(max, b.max) <= long(1)) {
 			min = std::min(min, b.min);
@@ -25,9 +28,6 @@ struct Range {
 	constexpr bool valid() const {
 		return max >= min;
 	}
-	constexpr std::optional<Range> valid_or_null() const {
-		return valid() ? std::optional<Range>({min, max}) : std::nullopt;
-	}
 };
 
 using PossibleRangeInput = std::pair<std::optional<Range>, std::optional<Range>>;
@@ -39,9 +39,6 @@ struct Add {
 		return acc + x;
 	}
 	// out = in + x   ==>    in = out - x
-	constexpr PossibleInput inverse(long out) {
-		return {out - x, {}};
-	}
 	constexpr PossibleRangeInput inverse(Range out) const {
 		return {Range{out.min - x, out.max - x}, {}};
 	}
@@ -54,75 +51,16 @@ struct AddIfLess {
 	constexpr long operator()(long acc) {
 		return acc < y ? x + acc : acc;
 	}
-
 	// [------][y.....]         [-------][y.....]
 	// x > 0:                x < 0:
 	//    [------]           [------] <x [y.....]
 	//         [y.....]
-	constexpr PossibleInput inverse(long out) {
-		// gap region when x < 0
-		if (out < y && out > (y + x))
-			return {{}, {}};
-		// overlap region when x > 0
-		if (out >= y && out <= (y + x))
-			return {out, out - x}; // x > 0 so the first one is the higher one
-		if (out >= y)
-			return {out, {}};
-		if (out < y + x)
-			return {out - x, {}};
-		return {{}, {}}; //error
-	}
-
 	constexpr PossibleRangeInput inverse(Range out) const {
 		auto first_range = Range{std::max(y, out.min), out.max};
 		auto second_range = Range{out.min - x, std::min(out.max - x, y - 1)};
-		return {first_range.valid_or_null(), second_range.valid_or_null()};
+		return {first_range, second_range};
 	}
 };
-// x > 0
-static_assert(AddIfLess{2, 10}(4) == 6);
-static_assert(AddIfLess{2, 10}(5) == 7);
-static_assert(AddIfLess{2, 10}(9) == 11);
-static_assert(AddIfLess{2, 10}(10) == 10);
-static_assert(AddIfLess{2, 10}(11) == 11);
-static_assert(AddIfLess{2, 10}(14) == 14);
-// min < y, max >= y
-static_assert(AddIfLess{2, 10}.inverse({6, 14}) == PossibleRangeInput{Range{10, 14}, Range{4, 9}});
-// min >= y, max >= y
-static_assert(AddIfLess{2, 10}.inverse({12, 14}) == PossibleRangeInput{Range{12, 14}, {}});
-// min < y, max < y
-static_assert(AddIfLess{2, 10}.inverse({3, 5}) == PossibleRangeInput{{}, Range{1, 3}});
-
-// x < 0
-static_assert(AddIfLess{-2, 10}(8) == 6);
-static_assert(AddIfLess{-2, 10}(9) == 7);
-static_assert(AddIfLess{-2, 10}(10) == 10);
-static_assert(AddIfLess{-2, 10}(11) == 11);
-static_assert(AddIfLess{-2, 10}(12) == 12);
-static_assert(AddIfLess{-2, 10}(13) == 13);
-static_assert(AddIfLess{-2, 10}(14) == 14);
-// min < y, max >= y
-static_assert(AddIfLess{-2, 10}.inverse({6, 14}) == PossibleRangeInput{Range{10, 14}, Range{8, 9}});
-// min < y, max is in the gap (x+y < max < y)
-static_assert(AddIfLess{-2, 10}.inverse({6, 9}) == PossibleRangeInput{{}, Range{8, 9}});
-// min is in the gap, max is >=y
-static_assert(AddIfLess{-2, 10}.inverse({8, 14}) == PossibleRangeInput{Range{10, 14}, {}});
-// min and max are in the gap
-static_assert(AddIfLess{-2, 10}.inverse({8, 9}) == PossibleRangeInput{std::nullopt, std::nullopt});
-
-// acc = acc + -1 if acc < 2384
-static_assert(AddIfLess{-1, 2384}.inverse(2384) == PossibleInput{2384, {}});
-static_assert(AddIfLess{-1, 2384}.inverse(2383) == PossibleInput{{}, {}});
-
-// static_assert(AddIfLess{-108243733, 1417993798}.inverse({-322435980, 1348909036})->min == -214192247);
-// static_assert(AddIfLess{-108243733, 1417993798}.inverse({-322435980, 1348909036})->max == 1417993797);
-static_assert(AddIfLess{-108243733, 1417993798}(1417993797) == 1309750064);
-// acc = acc + -2 if acc < 2384
-// 2384..->2384..
-// ..2383->..2381
-// nothing can result in 2382 or 2383:
-static_assert(AddIfLess{-2, 2384}.inverse(2382) == PossibleInput{{}, {}});
-static_assert(AddIfLess{-2, 2384}.inverse(2383) == PossibleInput{{}, {}});
 
 //acc = acc + x if acc > y
 struct AddIfGreater {
@@ -131,24 +69,10 @@ struct AddIfGreater {
 	constexpr long operator()(long acc) {
 		return acc > y ? x + acc : acc;
 	}
-
 	// [-----y][......]         [-----y][......]
 	// x > 0:                   x < 0:
 	// [-----y] x [......]      [-----y]
 	//                               [......]
-	constexpr PossibleInput inverse(long out) {
-		// gap region when x > 0
-		if (out > y && out < (x + y))
-			return {{}, {}};
-		// overlap region when x < 0
-		if (out <= y && out >= (x + y))
-			return {out, out - x}; // -x > 0 so the second one is the higher one
-		if (out <= y)
-			return {out, {}};
-		if (out >= x + y)
-			return {out - x, {}};
-		return {{}, {}}; //error
-	}
 	constexpr PossibleRangeInput inverse(Range out) const {
 		auto first_range = Range{out.min, std::min(y, out.max)};
 		auto second_range = Range{std::max(y + 1, out.min - x), out.max - x};
@@ -163,9 +87,6 @@ struct Sub {
 		return x - acc;
 	}
 	// out = x - in   ==>   in = x - out
-	constexpr PossibleInput inverse(long out) {
-		return {x - out, {}};
-	}
 	constexpr PossibleRangeInput inverse(Range out) const {
 		return {Range{x - out.max, x - out.min}, {}};
 	}
@@ -177,16 +98,6 @@ struct SubIfLess {
 	long y;
 	constexpr long operator()(long acc) {
 		return acc < y ? x - acc : acc;
-	}
-	constexpr PossibleInput inverse(long out) {
-		if (out < y)
-			return {{}, {}};
-		if (out <= x - y) // && out <= y
-			return {out, {}};
-		if (out > x - y)
-			return {out, x - out};
-
-		return {{}, {}};
 	}
 	//            [y, inf] =>         [y... inf]
 	// [-inf, y-1]         => [x-y+1........inf]
@@ -204,16 +115,6 @@ struct SubIfGreater {
 	constexpr long operator()(long acc) {
 		return acc > y ? x - acc : acc;
 	}
-	constexpr PossibleInput inverse(long out) {
-		if (out > y)
-			return {{}, {}};
-		if (out >= x - y) // && out <= y
-			return {out, {}};
-		if (out < x - y)
-			return {out, x - out};
-
-		return {{}, {}};
-	}
 	// [-inf, y]           => [-inf ............y]  note: y could be < x-y-1
 	//          [y+1, inf] => [-inf .. x-y-1]
 	constexpr PossibleRangeInput inverse(Range out) const {
@@ -225,7 +126,46 @@ struct SubIfGreater {
 
 using Ops = std::variant<Add, AddIfLess, AddIfGreater, Sub, SubIfLess, SubIfGreater>;
 
-//////Tests
+///////////////////////////// Tests
+
+// x > 0
+static_assert(AddIfLess{2, 10}(4) == 6);
+static_assert(AddIfLess{2, 10}(5) == 7);
+static_assert(AddIfLess{2, 10}(9) == 11);
+static_assert(AddIfLess{2, 10}(10) == 10);
+static_assert(AddIfLess{2, 10}(11) == 11);
+static_assert(AddIfLess{2, 10}(14) == 14);
+// min < y, max >= y
+static_assert(AddIfLess{2, 10}.inverse({6, 14}) == PossibleRangeInput{Range{10, 14}, Range{4, 9}});
+// min >= y, max >= y
+static_assert(AddIfLess{2, 10}.inverse({12, 14}).first == Range{12, 14});
+static_assert(AddIfLess{2, 10}.inverse({12, 14}).second->valid() == false);
+// min < y, max < y
+static_assert(AddIfLess{2, 10}.inverse({3, 5}).first->valid() == false);
+static_assert(AddIfLess{2, 10}.inverse({3, 5}).second == Range{1, 3});
+
+// x < 0
+static_assert(AddIfLess{-2, 10}(8) == 6);
+static_assert(AddIfLess{-2, 10}(9) == 7);
+static_assert(AddIfLess{-2, 10}(10) == 10);
+static_assert(AddIfLess{-2, 10}(11) == 11);
+static_assert(AddIfLess{-2, 10}(12) == 12);
+static_assert(AddIfLess{-2, 10}(13) == 13);
+static_assert(AddIfLess{-2, 10}(14) == 14);
+// min < y, max >= y
+static_assert(AddIfLess{-2, 10}.inverse({6, 14}) == PossibleRangeInput{Range{10, 14}, Range{8, 9}});
+// min < y, max is in the gap (x+y < max < y)
+static_assert(AddIfLess{-2, 10}.inverse({6, 9}).first->valid() == false);
+static_assert(AddIfLess{-2, 10}.inverse({6, 9}).second == Range{8, 9});
+// min is in the gap, max is >=y
+static_assert(AddIfLess{-2, 10}.inverse({8, 14}).first == Range{10, 14});
+static_assert(AddIfLess{-2, 10}.inverse({8, 14}).second->valid() == false);
+// min and max are in the gap
+static_assert(AddIfLess{-2, 10}.inverse({8, 9}).first->valid() == false);
+static_assert(AddIfLess{-2, 10}.inverse({8, 9}).second->valid() == false);
+
+static_assert(AddIfLess{-108243733, 1417993798}(1417993797) == 1309750064);
+
 // y < 0
 // overlap region: [-inf, -5] => [-inf, -5] ::: [min, y] => [min, y]
 static_assert(SubIfGreater{2, -5}(-7) == -7);
@@ -299,36 +239,6 @@ static_assert(SubIfGreater{2, 5}.inverse({0, 7}).second->valid() == false);
 static_assert(SubIfGreater{2, 5}.inverse({5, 7}).first == Range{5, 5});
 static_assert(SubIfGreater{2, 5}.inverse({5, 7}).second->valid() == false);
 
-/////////////////
-
-static_assert(SubIfGreater{2, 5}(6) == -4);
-static_assert(SubIfGreater{2, 5}(-4) == -4);
-static_assert(SubIfGreater{2, 5}.inverse(-4) == PossibleInput{-4, 6});
-
-static_assert(SubIfGreater{4, 5}(8) == -4);
-static_assert(SubIfGreater{4, 5}(-4) == -4);
-static_assert(SubIfGreater{4, 5}.inverse(-4) == PossibleInput{-4, 8});
-
-static_assert(SubIfGreater{7, 5}(11) == -4);
-static_assert(SubIfGreater{7, 5}(-4) == -4);
-static_assert(SubIfGreater{7, 5}.inverse(-4) == PossibleInput{-4, 11});
-
-static_assert(SubIfGreater{12, 5}(16) == -4);
-static_assert(SubIfGreater{12, 5}(-4) == -4);
-static_assert(SubIfGreater{12, 5}.inverse(-4) == PossibleInput{-4, 16});
-
-static_assert(SubIfGreater{7, 3}(3) == 3);
-static_assert(SubIfGreater{7, 3}(4) == 3);
-static_assert(SubIfGreater{7, 3}.inverse(3) == PossibleInput{3, 4});
-
-static_assert(SubIfGreater{9, 3}(3) == 3);
-static_assert(SubIfGreater{9, 3}(6) == 3);
-static_assert(SubIfGreater{9, 3}.inverse(3) == PossibleInput{3, 6});
-
-static_assert(SubIfLess{4769, 2385}(2385) == 2385);
-static_assert(SubIfLess{4769, 2385}(2384) == 2385);
-static_assert(SubIfLess{4769, 2385}.inverse(2385) == PossibleInput{2385, 2384});
-
 static_assert(Add{333}(10) == 343);
 static_assert(AddIfLess{333, 11}(10) == 343);
 static_assert(AddIfLess{333, 10}(10) == 10);
@@ -347,11 +257,6 @@ static_assert(AddIfGreater{10, 25}(25) == 25);
 static_assert(AddIfGreater{10, 25}(26) == 36);
 static_assert(AddIfGreater{10, 25}(34) == 44);
 
-// AddIfGreater(x<0, y) branches in inverse
-// There can be two solutions if the output is in ranage (x+y, y]
-// acc -> acc and acc -> acc - x
-// overlap when input acc is [34,37], output acc is (33,35], or [34,35]
-// i.e. 34 -> 34 and 34 -> 36
 // 35 can come from a 35 or from a 37
 static_assert(AddIfGreater{-2, 35}(34) == 34);
 static_assert(AddIfGreater{-2, 35}(36) == 34);
@@ -367,13 +272,8 @@ static_assert(AddIfLess{3, 25}(26) == 26);
 static_assert(AddIfLess{3, 25}(24) == 27);
 static_assert(AddIfLess{3, 25}(27) == 27);
 
-// Sub{x} reverses to Sub{x}
-// SubIfLess{x, y}   reverses to    SubIfGreater{x, x+y}
-// SubIfGreater{x, y}   reverses to    SubIfLess{x, y-x}
 static_assert(Sub{10}(26) == -16); // 10 - 26 = -16
 static_assert(Sub{10}(-16) == 26); // 10 - -16 = 26
-// static_assert(Sub{10}.inverse(-16) == 26); // 10 - -16 = 26
-// static_assert(Sub{10}.inverse(26) == -16); // 10 - -16 = 26
 
 static_assert(SubIfGreater{10, 25}(26) == -16); // 10 - 26 = -16
 static_assert(SubIfGreater{10, 25}(25) == 25);
@@ -386,7 +286,5 @@ static_assert(SubIfLess{10, 15}(24) == 24);
 static_assert(SubIfLess{10, 15}(-24) == 34);
 
 static_assert(SubIfLess{10, 15}(-24) == 34);
-// static_assert(SubIfLess{10, 15}.inverse(34) == -24);
 
 static_assert(SubIfGreater{10, 25}(26) == -16);
-// static_assert(SubIfGreater{10, 25}.inverse(-16) == 26);

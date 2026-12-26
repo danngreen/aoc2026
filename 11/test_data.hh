@@ -19,11 +19,9 @@ constexpr auto test_ops = std::to_array<Ops>({
 
 // [11]: 2385 -> 2026
 static_assert(Add{-359}(2385) == 2026);
-static_assert(Add{-359}.inverse(2026) == PossibleInput{2385, {}});
 
 // [10]: 2384 -> 2385
 static_assert(SubIfLess{4769, 2385}(2384) == 2385);
-static_assert(SubIfLess{4769, 2385}.inverse(2385) == PossibleInput{2385, 2384});
 
 static_assert(SubIfLess{4769, 2385}.inverse({2385, 2385}).first->min == 2385);	//got 2385
 static_assert(SubIfLess{4769, 2385}.inverse({2385, 2385}).first->max == 2385);	//got 2385
