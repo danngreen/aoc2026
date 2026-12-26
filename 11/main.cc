@@ -156,34 +156,28 @@ int main() {
 
 	constexpr auto step_range_rev = [merge_into = merge_into](std::span<const Range> ranges,
 															  Ops op) -> std::vector<Range> {
-		constexpr auto calc_rev = [](long input, Ops op) -> std::pair<std::optional<long>, std::optional<long>> {
-			return std::visit([=](auto o) { return o.inverse(input); }, op);
+		constexpr auto calc_rev = [](Range out, Ops op) -> std::pair<std::optional<Range>, std::optional<Range>> {
+			return std::visit([=](auto o) { return o.inverse(out); }, op);
 		};
 
 		std::vector<Range> new_ranges;
 
 		for (auto range : ranges) {
-			auto low = calc_rev(range.min, op);
-			auto high = calc_rev(range.max, op);
+			auto [r1, r2] = calc_rev(range, op);
 
 			if (ranges.size() <= 2)
 				printf("calc_rev: {%ld,%ld} => %ld,%ld and %ld,%ld\n",
 					   range.min,
 					   range.max,
-					   low.first.value_or(-999),
-					   low.second.value_or(-999),
-					   high.first.value_or(-999),
-					   high.second.value_or(-999));
+					   r1.value_or({-999, -999}).min,
+					   r1.value_or({-999, -999}).max,
+					   r2.value_or({-999, -999}).min,
+					   r2.value_or({-999, -999}).max);
 
-			if (low.first && high.first)
-				merge_into({*low.first, *high.first}, new_ranges);
-			else if (low.first && !high.first)
-				merge_into({*low.first, *low.first}, new_ranges);
-
-			if (low.second && high.second)
-				merge_into({*low.second, *high.second}, new_ranges);
-			else if (low.second && !high.second)
-				merge_into({*low.second, *low.second}, new_ranges);
+			if (r1)
+				merge_into(*r1, new_ranges);
+			if (r2)
+				merge_into(*r2, new_ranges);
 		}
 
 		return new_ranges;
