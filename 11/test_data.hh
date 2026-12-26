@@ -20,14 +20,28 @@ constexpr auto test_ops = std::to_array<Ops>({
 // [11]: 2385 -> 2026
 static_assert(Add{-359}(2385) == 2026);
 static_assert(Add{-359}.inverse(2026) == PossibleInput{2385, {}});
+
 // [10]: 2384 -> 2385
 static_assert(SubIfLess{4769, 2385}(2384) == 2385);
 static_assert(SubIfLess{4769, 2385}.inverse(2385) == PossibleInput{2385, 2384});
+
+static_assert(SubIfLess{4769, 2385}.inverse({2385, 2385}).first->min == 2385);	//got 2385
+static_assert(SubIfLess{4769, 2385}.inverse({2385, 2385}).first->max == 2385);	//got 2385
+static_assert(SubIfLess{4769, 2385}.inverse({2385, 2385}).second->min == 2384); //got 2385
+static_assert(SubIfLess{4769, 2385}.inverse({2385, 2385}).second->max == 2384); //got 2384
+// static_assert(SubIfLess{4769, 2385}.inverse({2385, 2385}) == PossibleRangeInput{Range{2384, 2385}, {}});
+
 // [9]: 2384 -> 2384
 static_assert(AddIfLess{-1, 2384}(2384) == 2384);
 // static_assert(AddIfLess{-1, 2384}.inverse(2384) == PossibleInput{2384, {}});
 // [8]: 2384 -> 2384
 static_assert(SubIfLess{4765, 2382}(2384) == 2384);
+
+// [7]
+static_assert(AddIfGreater{1, 2380}.inverse({2380, 2381}).first == Range{2380, 2380});
+static_assert(AddIfGreater{1, 2380}.inverse({2380, 2381}).second->valid() == false);
+static_assert(AddIfGreater{1, 2380}.inverse({2384, 2385}).first->valid() == false);
+static_assert(AddIfGreater{1, 2380}.inverse({2384, 2385}).second == Range{2383, 2384});
 
 /*
 [0]: 415 -> 463 

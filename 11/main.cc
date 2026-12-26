@@ -67,10 +67,10 @@ int main() {
 
 			printf("[%d]: %zu solutions\n", i--, vals.size());
 
-			// for (auto v : vals) {
-			// 	printf("%ld ", v);
-			// }
-			// printf("\n");
+			for (auto v : vals) {
+				printf("%ld ", v);
+			}
+			printf("\n");
 
 			// STOP!
 			// if (i == ops.size() - 60)
@@ -165,7 +165,7 @@ int main() {
 		for (auto range : ranges) {
 			auto [r1, r2] = calc_rev(range, op);
 
-			if (ranges.size() <= 2)
+			if (ranges.size() <= 4)
 				printf("calc_rev: {%ld,%ld} => %ld,%ld and %ld,%ld\n",
 					   range.min,
 					   range.max,
@@ -174,9 +174,9 @@ int main() {
 					   r2.value_or({-999, -999}).min,
 					   r2.value_or({-999, -999}).max);
 
-			if (r1)
+			if (r1 && r1->valid())
 				merge_into(*r1, new_ranges);
-			if (r2)
+			if (r2 && r2->valid())
 				merge_into(*r2, new_ranges);
 		}
 
@@ -200,22 +200,14 @@ int main() {
 
 			auto sum = count_of_range(ranges);
 			printf("[%d] makes %zu ranges (%ld numbers): ", i--, ranges.size(), sum);
-			if (ranges.size() == 1) {
+			if (ranges.size() <= 2) {
 				for (auto r : ranges)
 					printf("{%ld,%ld} ", r.min, r.max);
 			}
 			printf("\n");
-
-			// if (i == ops.size() - 9)
-			// 	break;
 		}
 		return ranges;
 	};
-	//acc = 4765 - acc if acc < 2382
-	// 2384 <= 2381, 2384
-	// 2385 <= 2380, 2385
-	// 2386 <= 2379, 2386
-	// So {2384,2386} => low:{2381,2384} and high:{2379,2386}
 
 	auto test2_ranges = solve_ranges_rev(2026, test_ops);
 	printf("Test Part 2: %ld\n", count_of_range(test2_ranges));
