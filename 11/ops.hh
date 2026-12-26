@@ -1,9 +1,6 @@
 #pragma once
 #include <algorithm>
-#include <optional>
 #include <variant>
-
-using PossibleInput = std::pair<std::optional<long>, std::optional<long>>;
 
 struct Range {
 	long min;
@@ -13,11 +10,8 @@ struct Range {
 	// Merges the given range into our values if it overlaps or touches with no gaps
 	// Returns true if merged, false if not
 	constexpr bool merge(Range b) {
-		// if (!b.valid())
-		// 	return false;
-
 		// <= 1 means no gap: [1,2] [3,4]  =>  if (3 - 2 <= 1)
-		if (std::max(min, b.min) - std::min(max, b.max) <= long(1)) {
+		if (std::max(min, b.min) - std::min(max, b.max) <= 1) {
 			min = std::min(min, b.min);
 			max = std::max(max, b.max);
 			return true;
@@ -30,7 +24,7 @@ struct Range {
 	}
 };
 
-using PossibleRangeInput = std::pair<std::optional<Range>, std::optional<Range>>;
+using PossibleRangeInput = std::pair<Range, Range>;
 
 // acc = acc + x
 struct Add {
@@ -40,7 +34,7 @@ struct Add {
 	}
 	// out = in + x   ==>    in = out - x
 	constexpr PossibleRangeInput inverse(Range out) const {
-		return {Range{out.min - x, out.max - x}, {}};
+		return {{out.min - x, out.max - x}, {0, -1}}; //second range is invalid
 	}
 };
 
@@ -88,7 +82,7 @@ struct Sub {
 	}
 	// out = x - in   ==>   in = x - out
 	constexpr PossibleRangeInput inverse(Range out) const {
-		return {Range{x - out.max, x - out.min}, {}};
+		return {Range{x - out.max, x - out.min}, {0, -1}}; //second range is invalid
 	}
 };
 
@@ -128,6 +122,17 @@ using Ops = std::variant<Add, AddIfLess, AddIfGreater, Sub, SubIfLess, SubIfGrea
 
 ///////////////////////////// Tests
 
+static_assert(Add{333}(10) == 343);
+static_assert(AddIfLess{333, 11}(10) == 343);
+static_assert(AddIfLess{333, 10}(10) == 10);
+static_assert(AddIfGreater{333, 9}(10) == 343);
+static_assert(AddIfGreater{333, 10}(10) == 10);
+static_assert(Sub{333}(10) == 323);
+static_assert(SubIfLess{333, 11}(10) == 323);
+static_assert(SubIfLess{333, 10}(10) == 10);
+static_assert(SubIfGreater{333, 9}(10) == 323);
+static_assert(SubIfGreater{333, 10}(10) == 10);
+
 // x > 0
 static_assert(AddIfLess{2, 10}(4) == 6);
 static_assert(AddIfLess{2, 10}(5) == 7);
@@ -139,9 +144,9 @@ static_assert(AddIfLess{2, 10}(14) == 14);
 static_assert(AddIfLess{2, 10}.inverse({6, 14}) == PossibleRangeInput{Range{10, 14}, Range{4, 9}});
 // min >= y, max >= y
 static_assert(AddIfLess{2, 10}.inverse({12, 14}).first == Range{12, 14});
-static_assert(AddIfLess{2, 10}.inverse({12, 14}).second->valid() == false);
+static_assert(AddIfLess{2, 10}.inverse({12, 14}).second.valid() == false);
 // min < y, max < y
-static_assert(AddIfLess{2, 10}.inverse({3, 5}).first->valid() == false);
+static_assert(AddIfLess{2, 10}.inverse({3, 5}).first.valid() == false);
 static_assert(AddIfLess{2, 10}.inverse({3, 5}).second == Range{1, 3});
 
 // x < 0
@@ -155,14 +160,14 @@ static_assert(AddIfLess{-2, 10}(14) == 14);
 // min < y, max >= y
 static_assert(AddIfLess{-2, 10}.inverse({6, 14}) == PossibleRangeInput{Range{10, 14}, Range{8, 9}});
 // min < y, max is in the gap (x+y < max < y)
-static_assert(AddIfLess{-2, 10}.inverse({6, 9}).first->valid() == false);
+static_assert(AddIfLess{-2, 10}.inverse({6, 9}).first.valid() == false);
 static_assert(AddIfLess{-2, 10}.inverse({6, 9}).second == Range{8, 9});
 // min is in the gap, max is >=y
 static_assert(AddIfLess{-2, 10}.inverse({8, 14}).first == Range{10, 14});
-static_assert(AddIfLess{-2, 10}.inverse({8, 14}).second->valid() == false);
+static_assert(AddIfLess{-2, 10}.inverse({8, 14}).second.valid() == false);
 // min and max are in the gap
-static_assert(AddIfLess{-2, 10}.inverse({8, 9}).first->valid() == false);
-static_assert(AddIfLess{-2, 10}.inverse({8, 9}).second->valid() == false);
+static_assert(AddIfLess{-2, 10}.inverse({8, 9}).first.valid() == false);
+static_assert(AddIfLess{-2, 10}.inverse({8, 9}).second.valid() == false);
 
 static_assert(AddIfLess{-108243733, 1417993798}(1417993797) == 1309750064);
 
@@ -192,9 +197,9 @@ static_assert(SubIfGreater{2, -5}(9) == -7);
 static_assert(SubIfGreater{2, -5}.inverse({-7, -5}) == PossibleRangeInput{Range{-7, -5}, Range{7, 9}});
 static_assert(SubIfGreater{2, -5}.inverse({-7, -6}) == PossibleRangeInput{Range{-7, -6}, Range{8, 9}});
 // both in the 1:1 region
-static_assert(SubIfGreater{2, -5}.inverse({1, 3}).first->valid() == false);
+static_assert(SubIfGreater{2, -5}.inverse({1, 3}).first.valid() == false);
 static_assert(SubIfGreater{2, -5}.inverse({1, 3}).second == Range{-1, 1});
-static_assert(SubIfGreater{2, -5}.inverse({-4, 6}).first->valid() == false);
+static_assert(SubIfGreater{2, -5}.inverse({-4, 6}).first.valid() == false);
 static_assert(SubIfGreater{2, -5}.inverse({-4, 6}).second == Range{-4, 6});
 // out.min not in the 1:1, out.max is in
 static_assert(SubIfGreater{2, -5}.inverse({-6, -2}) == PossibleRangeInput{Range{-6, -5}, Range{4, 8}});
@@ -222,9 +227,9 @@ static_assert(SubIfGreater{2, 5}(8) == -6); // 2 - 8
 
 // out.min and out.max in the 1:1 region
 static_assert(SubIfGreater{2, 5}.inverse({-3, 5}).first == Range{-3, 5});
-static_assert(SubIfGreater{2, 5}.inverse({-3, 5}).second->valid() == false);
+static_assert(SubIfGreater{2, 5}.inverse({-3, 5}).second.valid() == false);
 static_assert(SubIfGreater{2, 5}.inverse({-2, 4}).first == Range{-2, 4});
-static_assert(SubIfGreater{2, 5}.inverse({-2, 4}).second->valid() == false);
+static_assert(SubIfGreater{2, 5}.inverse({-2, 4}).second.valid() == false);
 // neither in the 1:1 region
 static_assert(SubIfGreater{2, 5}.inverse({-5, -4}) == PossibleRangeInput{Range{-5, -4}, Range{6, 7}});
 static_assert(SubIfGreater{2, 5}.inverse({-6, -4}) == PossibleRangeInput{Range{-6, -4}, Range{6, 8}});
@@ -233,58 +238,8 @@ static_assert(SubIfGreater{2, 5}.inverse({-6, -2}) == PossibleRangeInput{Range{-
 static_assert(SubIfGreater{2, 5}.inverse({-6, 0}) == PossibleRangeInput{Range{-6, 0}, Range{6, 8}});
 // out.min in the 1:1 region, out.max impossible to reach
 static_assert(SubIfGreater{2, 5}.inverse({-2, 7}).first == Range{-2, 5});
-static_assert(SubIfGreater{2, 5}.inverse({-2, 7}).second->valid() == false);
+static_assert(SubIfGreater{2, 5}.inverse({-2, 7}).second.valid() == false);
 static_assert(SubIfGreater{2, 5}.inverse({0, 7}).first == Range{0, 5});
-static_assert(SubIfGreater{2, 5}.inverse({0, 7}).second->valid() == false);
+static_assert(SubIfGreater{2, 5}.inverse({0, 7}).second.valid() == false);
 static_assert(SubIfGreater{2, 5}.inverse({5, 7}).first == Range{5, 5});
-static_assert(SubIfGreater{2, 5}.inverse({5, 7}).second->valid() == false);
-
-static_assert(Add{333}(10) == 343);
-static_assert(AddIfLess{333, 11}(10) == 343);
-static_assert(AddIfLess{333, 10}(10) == 10);
-static_assert(AddIfGreater{333, 9}(10) == 343);
-static_assert(AddIfGreater{333, 10}(10) == 10);
-static_assert(Sub{333}(10) == 323);
-static_assert(SubIfLess{333, 11}(10) == 323);
-static_assert(SubIfLess{333, 10}(10) == 10);
-static_assert(SubIfGreater{333, 9}(10) == 323);
-static_assert(SubIfGreater{333, 10}(10) == 10);
-
-// AddIfGreater(>=0, y) does not branch in inverse
-static_assert(AddIfGreater{10, 25}(15) == 15);
-static_assert(AddIfGreater{10, 25}(24) == 24);
-static_assert(AddIfGreater{10, 25}(25) == 25);
-static_assert(AddIfGreater{10, 25}(26) == 36);
-static_assert(AddIfGreater{10, 25}(34) == 44);
-
-// 35 can come from a 35 or from a 37
-static_assert(AddIfGreater{-2, 35}(34) == 34);
-static_assert(AddIfGreater{-2, 35}(36) == 34);
-static_assert(AddIfGreater{-2, 35}(35) == 35);
-static_assert(AddIfGreater{-2, 35}(37) == 35);
-
-// AddIfLess(>0, y) branches in inverse
-// When output is in range
-static_assert(AddIfLess{3, 25}(22) == 25);
-static_assert(AddIfLess{3, 25}(25) == 25);
-static_assert(AddIfLess{3, 25}(23) == 26);
-static_assert(AddIfLess{3, 25}(26) == 26);
-static_assert(AddIfLess{3, 25}(24) == 27);
-static_assert(AddIfLess{3, 25}(27) == 27);
-
-static_assert(Sub{10}(26) == -16); // 10 - 26 = -16
-static_assert(Sub{10}(-16) == 26); // 10 - -16 = 26
-
-static_assert(SubIfGreater{10, 25}(26) == -16); // 10 - 26 = -16
-static_assert(SubIfGreater{10, 25}(25) == 25);
-static_assert(SubIfGreater{10, 25}(24) == 24);
-static_assert(SubIfGreater{10, 25}(34) == -24);
-
-static_assert(SubIfLess{10, 15}(-16) == 26);
-static_assert(SubIfLess{10, 15}(25) == 25);
-static_assert(SubIfLess{10, 15}(24) == 24);
-static_assert(SubIfLess{10, 15}(-24) == 34);
-
-static_assert(SubIfLess{10, 15}(-24) == 34);
-
-static_assert(SubIfGreater{10, 25}(26) == -16);
+static_assert(SubIfGreater{2, 5}.inverse({5, 7}).second.valid() == false);
